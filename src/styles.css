@@ -2601,3 +2601,24 @@ main, .page, .settings, .library-page, .library-workspace,
   .library-detail-actions { grid-template-columns: minmax(0, 1fr); }
   .library-detail-actions .button.primary { grid-column: auto; }
 }
+
+
+/* Honor/Huawei WebView: override the legacy .sidebar nav ul column rule. */
+@media (max-width: 920px) {
+  .sidebar nav.primary-nav ul {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 6px;
+  }
+  .sidebar nav.primary-nav li {
+    flex: 0 0 auto;
+    width: auto;
+  }
+  .sidebar nav.primary-nav .nav-link {
+    width: auto;
+    min-width: 0;
+  }
+}
