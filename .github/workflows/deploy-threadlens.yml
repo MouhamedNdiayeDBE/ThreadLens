@@ -70,80 +70,31 @@ jobs:
         run: |
           set -euo pipefail
           hostname="threadlens.scholasync.com"
-          last_dns_error="aucune réponse DNS reçue"
-          resolved_ip=""
-          resolve_public_ip() {
-            resolved_ip=""
-            local dns_type resolver_host resolver_ip resolver_path response status answer
-            for dns_type in A AAAA; do
-              for resolver_host in cloudflare-dns.com dns.google; do
-                if [[ "$resolver_host" == "cloudflare-dns.com" ]]; then
-                  resolver_ip="1.1.1.1"
-                  resolver_path="/dns-query?name=$hostname&type=$dns_type"
-                else
-                  resolver_ip="8.8.8.8"
-                  resolver_path="/resolve?name=$hostname&type=$dns_type"
-                fi
-                if ! response="$(curl --noproxy '*' --resolve "$resolver_host:443:$resolver_ip" \
-                  --connect-timeout 10 --max-time 15 --silent --show-error \
-                  -H 'accept: application/dns-json' \
-                  "https://$resolver_host$resolver_path" 2>&1)"; then
-                  last_dns_error="$resolver_host ($dns_type): $response"
-                  continue
-                fi
-                status="$(jq -r '.Status // "unknown"' <<<"$response")"
-                answer="$(jq -r --arg type "$dns_type" \
-                  '.Answer[]? | select(.type == (if $type == "A" then 1 else 28 end)) | .data' \
-                  <<<"$response" | head -n 1)"
-                if [[ -n "$answer" ]]; then
-                  resolved_ip="$answer"
-                  return 0
-                fi
-                last_dns_error="$resolver_host ($dns_type): DNS Status=$status, réponse=$(jq -c '{Status,Answer,Authority}' <<<"$response")"
-              done
-            done
-            return 1
-          }
-
-          command -v jq >/dev/null
-          resolve_arg=""
           health_body=""
-          for attempt in {1..30}; do
-            if resolve_public_ip; then
-              edge_ip="$resolved_ip"
-            else
-              edge_ip=""
-            fi
-            if [[ -n "$edge_ip" ]]; then
-              if [[ "$edge_ip" == *:* ]]; then
-                resolve_arg="$hostname:443:[$edge_ip]"
-              else
-                resolve_arg="$hostname:443:$edge_ip"
-              fi
-              health_body="$(curl --noproxy '*' --resolve "$resolve_arg" --connect-timeout 15 --max-time 30 \
-                --fail --silent --show-error "https://$hostname/healthz" 2>/dev/null || true)"
+          for attempt in {1..18}; do
+            if health_body="$(curl --location --max-redirs 5 --connect-timeout 15 --max-time 30 --fail --silent --show-error "https://$hostname/healthz" 2>&1)"; then
               if grep -q '"service"[[:space:]]*:[[:space:]]*"threadlens"' <<<"$health_body"; then
                 break
               fi
             fi
-            if [[ "$attempt" -eq 30 ]]; then
-              echo "Le health check HTTPS a échoué après 5 minutes." >&2
-              echo "Dernier diagnostic DNS : $last_dns_error" >&2
-              echo "Dernière réponse healthz : ${health_body:-aucune réponse}" >&2
+            if [[ "$attempt" -eq 18 ]]; then
+              echo "Le health check HTTPS a échoué après 3 minutes." >&2
+              echo "Dernière réponse ou erreur : ${health_body:-aucune réponse}" >&2
               exit 1
             fi
             sleep 10
           done
 
-          test -n "$resolve_arg"
-          curl --noproxy '*' --resolve "$resolve_arg" --connect-timeout 15 --max-time 30 --fail --silent --show-error --output /dev/null "https://$hostname/"
-          curl --noproxy '*' --resolve "$resolve_arg" --connect-timeout 15 --max-time 30 --fail --silent --show-error --output /dev/null "https://$hostname/privacy"
-          curl --noproxy '*' --resolve "$resolve_arg" --connect-timeout 15 --max-time 30 --fail --silent --show-error --output /dev/null "https://$hostname/support"
-          api_status=$(curl --noproxy '*' --resolve "$resolve_arg" --connect-timeout 15 --max-time 30 \
+          for path in / /privacy /support; do
+            status="$(curl --location --max-redirs 5 --connect-timeout 15 --max-time 30 --fail --silent --show-error --output /dev/null --write-out '%{http_code}' "https://$hostname$path")"
+            test "$status" = '200'
+          done
+
+          api_status="$(curl --location --max-redirs 5 --connect-timeout 15 --max-time 30 \
             --silent --show-error --output /dev/null --write-out '%{http_code}' \
             -H 'content-type: application/json' \
             --data '{"url":"http://127.0.0.1","platform":"web"}' \
-            "https://$hostname/api/metadata")
+            "https://$hostname/api/metadata")"
           test "$api_status" = '422'
 
   build-apk:
