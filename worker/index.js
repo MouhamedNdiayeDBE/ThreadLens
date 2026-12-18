@@ -145,9 +145,7 @@ export async function fetchHandler(request, env) {
   }
 
   if (!env.ASSETS) return new Response('Static assets binding is not configured.', { status: 503, headers: securityHeaders(new Headers({ 'cache-control': 'no-store' })) });
-  // Resolve the two public legal pages explicitly; the rest of the app uses hash routing.
-  if (url.pathname === '/privacy' || url.pathname === '/privacy/') url.pathname = '/privacy/index.html';
-  if (url.pathname === '/support' || url.pathname === '/support/') url.pathname = '/support/index.html';
+  // Let the Workers Assets binding handle directory indexes and canonical trailing-slash redirects.
   const assetRequest = new Request(url, request);
   const response = await env.ASSETS.fetch(assetRequest);
   if (response.status === 404 && url.pathname !== '/index.html' && request.headers.get('accept')?.includes('text/html') && !/\.[^/]+$/.test(url.pathname)) {
