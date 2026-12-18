@@ -71,7 +71,9 @@ jobs:
           set -euo pipefail
           hostname="threadlens.scholasync.com"
           last_dns_error="aucune réponse DNS reçue"
+          resolved_ip=""
           resolve_public_ip() {
+            resolved_ip=""
             local dns_type resolver_host resolver_ip resolver_path response status answer
             for dns_type in A AAAA; do
               for resolver_host in cloudflare-dns.com dns.google; do
@@ -94,7 +96,7 @@ jobs:
                   '.Answer[]? | select(.type == (if $type == "A" then 1 else 28 end)) | .data' \
                   <<<"$response" | head -n 1)"
                 if [[ -n "$answer" ]]; then
-                  printf '%s\n' "$answer"
+                  resolved_ip="$answer"
                   return 0
                 fi
                 last_dns_error="$resolver_host ($dns_type): DNS Status=$status, réponse=$(jq -c '{Status,Answer,Authority}' <<<"$response")"
@@ -107,7 +109,11 @@ jobs:
           resolve_arg=""
           health_body=""
           for attempt in {1..30}; do
-            edge_ip="$(resolve_public_ip || true)"
+            if resolve_public_ip; then
+              edge_ip="$resolved_ip"
+            else
+              edge_ip=""
+            fi
             if [[ -n "$edge_ip" ]]; then
               if [[ "$edge_ip" == *:* ]]; then
                 resolve_arg="$hostname:443:[$edge_ip]"
