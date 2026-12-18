@@ -7,10 +7,19 @@ function createEnv() {
   return {
     METADATA_LIMITER: { limit: async () => ({ success: true }) },
     ASSETS: {
-      fetch: async (request) => new Response(`asset:${new URL(request.url).pathname}`, {
-        status: 200,
-        headers: { 'content-type': new URL(request.url).pathname.endsWith('.html') ? 'text/html; charset=utf-8' : 'text/plain' },
-      }),
+      fetch: async (request) => {
+        const pathname = new URL(request.url).pathname;
+        if (pathname === '/privacy' || pathname === '/support') {
+          return new Response(null, { status: 307, headers: { location: `${pathname}/` } });
+        }
+        const assetPath = pathname === '/privacy/' || pathname === '/support/'
+          ? `${pathname}index.html`
+          : pathname;
+        return new Response(`asset:${assetPath}`, {
+          status: 200,
+          headers: { 'content-type': assetPath.endsWith('.html') ? 'text/html; charset=utf-8' : 'text/plain' },
+        });
+      },
     },
   };
 }
@@ -41,12 +50,21 @@ test('serves a non-cacheable health endpoint', async () => {
   assert.equal(response.headers.get('strict-transport-security'), 'max-age=15552000; includeSubDomains');
 });
 
-test('returns the SPA index for root and rewrites the two legal pages', async () => {
+test('serves legal directory indexes after one canonical trailing-slash redirect', async () => {
   const env = createEnv();
   const root = await fetchHandler(new Request('https://threadlens.scholasync.com/'), env);
-  const privacy = await fetchHandler(new Request('https://threadlens.scholasync.com/privacy'), env);
-  const support = await fetchHandler(new Request('https://threadlens.scholasync.com/support'), env);
+  const privacyRedirect = await fetchHandler(new Request('https://threadlens.scholasync.com/privacy'), env);
+  const supportRedirect = await fetchHandler(new Request('https://threadlens.scholasync.com/support'), env);
   assert.match(await root.text(), /asset:\//);
+  assert.equal(privacyRedirect.status, 307);
+  assert.equal(privacyRedirect.headers.get('location'), '/privacy/');
+  assert.equal(supportRedirect.status, 307);
+  assert.equal(supportRedirect.headers.get('location'), '/support/');
+
+  const privacy = await fetchHandler(new Request('https://threadlens.scholasync.com/privacy/'), env);
+  const support = await fetchHandler(new Request('https://threadlens.scholasync.com/support/'), env);
+  assert.equal(privacy.status, 200);
+  assert.equal(support.status, 200);
   assert.match(await privacy.text(), /asset:\/privacy\/index.html/);
   assert.match(await support.text(), /asset:\/support\/index.html/);
   assert.equal(privacy.headers.get('content-security-policy')?.includes("frame-ancestors 'none'"), true);
