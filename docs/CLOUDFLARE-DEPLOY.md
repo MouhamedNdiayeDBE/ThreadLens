@@ -8,7 +8,7 @@ Le site est livré par Workers Static Assets (`dist/`) et le même Worker expose
 - Worker : `threadlens`.
 - Domaine personnalisé : `threadlens.scholasync.com` (rattachement via `routes`/`custom_domain` dans `wrangler.toml`).
 - Assets statiques : `dist/`, avec navigation SPA.
-- Rate limiting Worker binding : `METADATA_LIMITER`, 30 appels par minute et par clé d'adresse IP, appliqués de façon approximative par localisation Cloudflare.
+- Rate limiting Worker binding : `METADATA_LIMITER`, 30 appels par minute et par clé d'adresse IP, appliqués de façon approximative par localisation Cloudflare. Le binding utilise un namespace ID numérique encodé comme chaîne TOML et une période de 60 secondes.
 - Observability Workers Logs et Traces activées.
 
 Aucun Worker ni enregistrement DNS de ThreadLens n'est créé par ce dépôt avant que le workflow soit exécuté. Le déploiement Wrangler attache le domaine personnalisé après publication du Worker. Le workflow ne touche pas aux scripts Workers `ecoleos`, `scholasync-ai`, `scholasync-bac`, `scholasync-foundations` ou `scholasync-restaurant`.
@@ -17,7 +17,7 @@ Aucun Worker ni enregistrement DNS de ThreadLens n'est créé par ce dépôt ava
 
 Dans `Settings → Secrets and variables → Actions → New repository secret`, créer :
 
-- `CLOUDFLARE_API_TOKEN` : un jeton Cloudflare restreint au compte du projet, avec `Workers Scripts: Edit` et `Zone: Read`, ainsi que `DNS: Edit` sur la zone `scholasync.com` pour le rattachement du sous-domaine/certificat.
+- `CLOUDFLARE_API_TOKEN` : un jeton Cloudflare utilisé uniquement par GitHub Actions. Pour créer le Worker absent et publier ses versions, donner le rôle `Workers Admin` au niveau du compte. Pour rattacher le domaine personnalisé, ajouter `Workers Routes Write` au niveau de la zone `scholasync.com`, ainsi que `Zone Read` pour la découverte de zone. Le domaine personnalisé crée son propre enregistrement DNS et son certificat côté Cloudflare ; aucun CNAME d’origine ni `DNS Edit` n’est nécessaire pour ce flux.
 
 L'identifiant de compte utilisé par le workflow est `d7fdb76575ab4fbc507cfd4d0e7859e9`. Ne jamais placer un jeton dans les fichiers du dépôt.
 
