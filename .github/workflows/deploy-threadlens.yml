@@ -70,40 +70,40 @@ jobs:
         run: |
           set -euo pipefail
           hostname="threadlens.scholasync.com"
+          last_dns_error="aucune réponse DNS reçue"
           resolve_public_ip() {
-            node --input-type=module <<'NODE'
-          const host = "threadlens.scholasync.com";
-          const resolvers = [
-            { endpoint: "https://cloudflare-dns.com/dns-query", headers: { accept: "application/dns-json" } },
-            { endpoint: "https://dns.google/resolve", headers: {} },
-          ];
-          for (const resolver of resolvers) {
-            for (const [type, code] of [["A", 1], ["AAAA", 28]]) {
-              try {
-                const url = new URL(resolver.endpoint);
-                url.searchParams.set("name", host);
-                url.searchParams.set("type", type);
-                const response = await fetch(url, {
-                  headers: resolver.headers,
-                  signal: AbortSignal.timeout(8000),
-                });
-                if (!response.ok) continue;
-                const data = await response.json();
-                if (data.Status !== 0) continue;
-                const answer = (data.Answer ?? []).find((item) => item.type === code);
-                if (answer) {
-                  console.log(answer.data);
-                  process.exit(0);
-                }
-              } catch {
-                // Try the next public resolver or address family.
-              }
-            }
-          }
-          process.exit(1);
-          NODE
+            local dns_type resolver_host resolver_ip resolver_path response status answer
+            for dns_type in A AAAA; do
+              for resolver_host in cloudflare-dns.com dns.google; do
+                if [[ "$resolver_host" == "cloudflare-dns.com" ]]; then
+                  resolver_ip="1.1.1.1"
+                  resolver_path="/dns-query?name=$hostname&type=$dns_type"
+                else
+                  resolver_ip="8.8.8.8"
+                  resolver_path="/resolve?name=$hostname&type=$dns_type"
+                fi
+                if ! response="$(curl --noproxy '*' --resolve "$resolver_host:443:$resolver_ip" \
+                  --connect-timeout 10 --max-time 15 --silent --show-error \
+                  -H 'accept: application/dns-json' \
+                  "https://$resolver_host$resolver_path" 2>&1)"; then
+                  last_dns_error="$resolver_host ($dns_type): $response"
+                  continue
+                fi
+                status="$(jq -r '.Status // "unknown"' <<<"$response")"
+                answer="$(jq -r --arg type "$dns_type" \
+                  '.Answer[]? | select(.type == (if $type == "A" then 1 else 28 end)) | .data' \
+                  <<<"$response" | head -n 1)"
+                if [[ -n "$answer" ]]; then
+                  printf '%s\n' "$answer"
+                  return 0
+                fi
+                last_dns_error="$resolver_host ($dns_type): DNS Status=$status, réponse=$(jq -c '{Status,Answer,Authority}' <<<"$response")"
+              done
+            done
+            return 1
           }
 
+          command -v jq >/dev/null
           resolve_arg=""
           health_body=""
           for attempt in {1..30}; do
@@ -114,14 +114,15 @@ jobs:
               else
                 resolve_arg="$hostname:443:$edge_ip"
               fi
-              health_body="$(curl --resolve "$resolve_arg" --connect-timeout 15 --max-time 30 \
+              health_body="$(curl --noproxy '*' --resolve "$resolve_arg" --connect-timeout 15 --max-time 30 \
                 --fail --silent --show-error "https://$hostname/healthz" 2>/dev/null || true)"
               if grep -q '"service"[[:space:]]*:[[:space:]]*"threadlens"' <<<"$health_body"; then
                 break
               fi
             fi
             if [[ "$attempt" -eq 30 ]]; then
-              echo "Le health check HTTPS n'a pas répondu après 5 minutes de vérification DNS publique." >&2
+              echo "Le health check HTTPS a échoué après 5 minutes." >&2
+              echo "Dernier diagnostic DNS : $last_dns_error" >&2
               echo "Dernière réponse healthz : ${health_body:-aucune réponse}" >&2
               exit 1
             fi
@@ -129,10 +130,10 @@ jobs:
           done
 
           test -n "$resolve_arg"
-          curl --resolve "$resolve_arg" --connect-timeout 15 --max-time 30 --fail --silent --show-error --output /dev/null "https://$hostname/"
-          curl --resolve "$resolve_arg" --connect-timeout 15 --max-time 30 --fail --silent --show-error --output /dev/null "https://$hostname/privacy"
-          curl --resolve "$resolve_arg" --connect-timeout 15 --max-time 30 --fail --silent --show-error --output /dev/null "https://$hostname/support"
-          api_status=$(curl --resolve "$resolve_arg" --connect-timeout 15 --max-time 30 \
+          curl --noproxy '*' --resolve "$resolve_arg" --connect-timeout 15 --max-time 30 --fail --silent --show-error --output /dev/null "https://$hostname/"
+          curl --noproxy '*' --resolve "$resolve_arg" --connect-timeout 15 --max-time 30 --fail --silent --show-error --output /dev/null "https://$hostname/privacy"
+          curl --noproxy '*' --resolve "$resolve_arg" --connect-timeout 15 --max-time 30 --fail --silent --show-error --output /dev/null "https://$hostname/support"
+          api_status=$(curl --noproxy '*' --resolve "$resolve_arg" --connect-timeout 15 --max-time 30 \
             --silent --show-error --output /dev/null --write-out '%{http_code}' \
             -H 'content-type: application/json' \
             --data '{"url":"http://127.0.0.1","platform":"web"}' \
