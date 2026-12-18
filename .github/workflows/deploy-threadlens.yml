@@ -69,23 +69,74 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for attempt in {1..12}; do
-            if curl --fail --silent --show-error https://threadlens.scholasync.com/healthz | grep -q '"service":"threadlens"'; then
-              break
+          hostname="threadlens.scholasync.com"
+          resolve_public_ip() {
+            node --input-type=module <<'NODE'
+          const host = "threadlens.scholasync.com";
+          const resolvers = [
+            { endpoint: "https://cloudflare-dns.com/dns-query", headers: { accept: "application/dns-json" } },
+            { endpoint: "https://dns.google/resolve", headers: {} },
+          ];
+          for (const resolver of resolvers) {
+            for (const [type, code] of [["A", 1], ["AAAA", 28]]) {
+              try {
+                const url = new URL(resolver.endpoint);
+                url.searchParams.set("name", host);
+                url.searchParams.set("type", type);
+                const response = await fetch(url, {
+                  headers: resolver.headers,
+                  signal: AbortSignal.timeout(8000),
+                });
+                if (!response.ok) continue;
+                const data = await response.json();
+                if (data.Status !== 0) continue;
+                const answer = (data.Answer ?? []).find((item) => item.type === code);
+                if (answer) {
+                  console.log(answer.data);
+                  process.exit(0);
+                }
+              } catch {
+                // Try the next public resolver or address family.
+              }
+            }
+          }
+          process.exit(1);
+          NODE
+          }
+
+          resolve_arg=""
+          health_body=""
+          for attempt in {1..30}; do
+            edge_ip="$(resolve_public_ip || true)"
+            if [[ -n "$edge_ip" ]]; then
+              if [[ "$edge_ip" == *:* ]]; then
+                resolve_arg="$hostname:443:[$edge_ip]"
+              else
+                resolve_arg="$hostname:443:$edge_ip"
+              fi
+              health_body="$(curl --resolve "$resolve_arg" --connect-timeout 15 --max-time 30 \
+                --fail --silent --show-error "https://$hostname/healthz" 2>/dev/null || true)"
+              if grep -q '"service"[[:space:]]*:[[:space:]]*"threadlens"' <<<"$health_body"; then
+                break
+              fi
             fi
-            if [[ "$attempt" -eq 12 ]]; then
-              echo "Le health check HTTPS n'a pas répondu correctement." >&2
+            if [[ "$attempt" -eq 30 ]]; then
+              echo "Le health check HTTPS n'a pas répondu après 5 minutes de vérification DNS publique." >&2
+              echo "Dernière réponse healthz : ${health_body:-aucune réponse}" >&2
               exit 1
             fi
             sleep 10
           done
-          curl --fail --silent --show-error --output /dev/null https://threadlens.scholasync.com/
-          curl --fail --silent --show-error --output /dev/null https://threadlens.scholasync.com/privacy
-          curl --fail --silent --show-error --output /dev/null https://threadlens.scholasync.com/support
-          api_status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
+
+          test -n "$resolve_arg"
+          curl --resolve "$resolve_arg" --connect-timeout 15 --max-time 30 --fail --silent --show-error --output /dev/null "https://$hostname/"
+          curl --resolve "$resolve_arg" --connect-timeout 15 --max-time 30 --fail --silent --show-error --output /dev/null "https://$hostname/privacy"
+          curl --resolve "$resolve_arg" --connect-timeout 15 --max-time 30 --fail --silent --show-error --output /dev/null "https://$hostname/support"
+          api_status=$(curl --resolve "$resolve_arg" --connect-timeout 15 --max-time 30 \
+            --silent --show-error --output /dev/null --write-out '%{http_code}' \
             -H 'content-type: application/json' \
             --data '{"url":"http://127.0.0.1","platform":"web"}' \
-            https://threadlens.scholasync.com/api/metadata)
+            "https://$hostname/api/metadata")
           test "$api_status" = '422'
 
   build-apk:
