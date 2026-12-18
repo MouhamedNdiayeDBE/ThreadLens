@@ -1,0 +1,83 @@
+THREADLENS — CORRECTION VISUELLE ET RESPONSIVE
+VERSION 0.2.2
+
+CE QUI POSAIT PROBLÈME DANS LA VERSION PRÉCÉDENTE
+- Le wordmark héritait encore d'une police sérif provenant de l'ancien style global.
+- Le champ de recherche recevait un fond blanc interne à cause d'une règle globale plus tardive.
+- Une ancienne règle mobile plaçait la navigation en position fixed au bas de l'écran ; elle recouvrait la fiche de contenu.
+- Les en-têtes de liste ajoutaient une hauteur qui éloignait la liste de la barre d'onglets.
+- Le badge de version placé à côté du logo encombrait l'identité visuelle.
+
+CORRECTIONS APPLIQUÉES
+- Cadre de l'application avec marge extérieure légère, coins arrondis et fond lavande doux.
+- Barre latérale indigo, logo télescope option 2, wordmark sans-serif et deux espaces principaux.
+- Recherche sur un seul fond homogène, sans surface blanche imbriquée.
+- Liste de contenus et panneau de détail sur deux colonnes en desktop, avec des proportions 36/64.
+- En-têtes de liste retirés pour retrouver l'alignement et la densité de la maquette.
+- Actions et boutons harmonisés avec le violet indigo.
+- Sur mobile, navigation dans le bandeau supérieur ; la liste s'affiche avant la fiche. La règle de navigation fixe en bas a été supprimée à la source.
+- La version 0.2.2 est inscrite dans package.json, le lockfile et la métadonnée HTML ; elle est aussi disponible au survol du logo, sans badge permanent.
+
+DIRECTION ARTISTIQUE CONSERVÉE
+- Logo télescope violet (option 2) en PNG local ; favicon et SVG local disponibles.
+- Indigo profond pour la navigation, violet pour les actions principales, lavande pour le fond et les surfaces.
+- Icônes de plateformes en SVG local.
+- Typographie sans-serif système, titres en graisse forte et hiérarchie renforcée.
+- Thèmes clair, sombre et coloré.
+
+VÉRIFICATION RESPONSIVE DU STYLE
+Rendu Chromium avec la feuille CSS réelle et une structure HTML représentative de la page Bibliothèque :
+- 320 px : pas de débordement horizontal ; navigation statique ; liste puis fiche.
+- 390 px : pas de débordement horizontal ; fiche sous la liste, sans chevauchement.
+- 768 px et 920 px : navigation dans l'en-tête ; mise en page verticale.
+- 1024 px, 1440 px et 1920 px : navigation latérale et panneau en deux colonnes.
+- Champ de recherche : fond interne transparent.
+- Wordmark : pile de polices sans-serif.
+
+IMPORTANT SUR LA PORTÉE DE CE CONTRÔLE
+Le contrôle visuel ci-dessus vérifie la feuille CSS et une structure HTML représentative ; ce n'est pas une capture du bundle React exécuté. L'installation npm a expiré dans l'environnement de travail. Le build Vite, le contrôle TypeScript complet et la suite Vitest n'ont donc pas pu être exécutés.
+
+AUTRES VALIDATIONS
+- 30 fichiers TypeScript/TSX : transpilation syntaxique sans diagnostic.
+- vite.config.ts et fichiers serveur : syntaxe vérifiée séparément.
+- 11 SVG : structure XML valide.
+- Tests du serveur d'extraction de métadonnées : 8/8 réussis avec node --test server/metadata.test.cjs.
+- Build Vite et tests Vitest complets : non validés (dépendances npm indisponibles dans l'environnement).
+
+INSTALLATION
+1. Arrêter tout ancien serveur avec Ctrl+C.
+2. Extraire le ZIP dans un nouveau dossier threadlens-0.2.2.
+3. Ouvrir un terminal dans ce dossier et exécuter npm install.
+4. Lancer npm run dev.
+5. Ouvrir http://localhost:5173/#/library.
+6. Pour la production : npm run build puis npm start.
+
+DONNÉES
+Les changements de présentation ne suppriment ni ne réinitialisent les contenus, notes, collections ou relations IndexedDB.
+
+
+VERSION 0.2.5 — CORRECTION TITRE REDDIT
+- Extraction du titre depuis le champ title de Reddit oEmbed.
+- Repli sur le lien de publication du blockquote oEmbed si le champ title manque ou est générique.
+- Vérification de l’identifiant de publication pour ne pas prendre l’auteur ou le subreddit comme titre.
+- Résolution des liens courts redd.it, des liens de partage /s/ et des permaliens sans slug avant l’appel oEmbed.
+- Si aucun titre public fiable n’est disponible, le titre doit être saisi manuellement au lieu d’enregistrer un slug approximatif.
+- Tests metadata Node : 14/14 réussis.
+
+
+VERSION 0.2.6 — FINALISATION DE LA LIVRAISON ANDROID / WEB (16 DÉCEMBRE 2026)
+- API Node isolée derrière reverse proxy, contrôle SSRF DNS/IP, redirections, MIME, taille, délais et limitation de débit.
+- Capacitor 9 préparé avec intents Android SEND/VIEW, partage à chaud, navigation retour, bundle local, import via sélecteur Android et export via feuille native.
+- Pages publiques /privacy et /support ; configuration Caddy/systemd et rollback préparée.
+- La première préparation avait une inscription de service worker sans fichier public associé : le vrai public/sw.js est maintenant ajouté. Il pré-cache la coque web et les pages légales, met les ressources locales en cache à la demande, et exclut strictement l’API, les contrôles de santé, les requêtes avec query string et les domaines externes.
+- /sw.js utilise Cache-Control no-store et l'enregistrement demande updateViaCache=none afin de prendre en compte rapidement une mise à jour.
+- Les ports sont alignés : HTTP n'accepte que 80, HTTPS n'accepte que 443, dans le validateur web, le serveur d'extraction et le plugin Android.
+- Le générateur Vite concurrent de `sw.js` a été supprimé : `public/sw.js` est maintenant l’unique source copiée par Vite ; un test empêche le retour du doublon qui aurait pu faire collisionner le build.
+- Un test complémentaire confirme que le service worker ne traite ni les URL avec paramètres, ni `/sw.js`, ni les origines externes.
+- Suite serveur : 26/26 tests PASS (1 test HTTP d’intégration, 19 tests metadata/SSRF/statuts, 6 tests service worker/Vite).
+- Transpilation syntaxique avec TypeScript système 5.8.3 : 34 fichiers TS/TSX, 0 erreur de syntaxe. Ce contrôle n'est pas un typecheck complet.
+- Générateur Android exécuté sur fixture : 29 assertions PASS sur package, version, min/compile/target SDK, intents SEND/VIEW, permissions et FileProvider non exporté. Ce contrôle n'est pas une compilation Gradle.
+- Validateur URL du client : 6/6 cas ciblés PASS par exécution du module TypeScript transpilé ; ce contrôle ne remplace pas Vitest.
+- npm ci / build Vite / Vitest toujours bloqués : sept paquets manquent au lockfile, cache npm absent et résolution registry.npmjs.org en EAI_AGAIN.
+- Android SDK/Studio/Gradle/adb, keystore et accès au serveur distant absents : aucun APK/AAB signé ni publication web n'est annoncé.
+- Quatre fontes Inter statiques locales sont utilisées ; la fonte variable officielle reste à intégrer depuis un poste pouvant accéder au dépôt source.

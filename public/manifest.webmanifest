@@ -1,0 +1,17 @@
+{
+  "id": "/",
+  "name": "ThreadLens — Bibliothèque personnelle",
+  "short_name": "ThreadLens",
+  "description": "Enregistre des liens, ajoute des notes et retrouve-les dans ta bibliothèque personnelle.",
+  "lang": "fr",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#f2f0fb",
+  "theme_color": "#17162f",
+  "icons": [
+    { "src": "/assets/threadlens-play-icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" },
+    { "src": "/assets/threadlens-app-icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" }
+  ]
+}

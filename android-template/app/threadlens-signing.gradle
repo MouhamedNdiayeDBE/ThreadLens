@@ -1,0 +1,35 @@
+// La synchronisation Android Studio et les builds debug doivent fonctionner sans clé.
+// Les builds Release, eux, échouent explicitement si la clé d'envoi n'est pas fournie.
+def keyStorePath = System.getenv('THREADLENS_KEYSTORE_PATH')
+def keyStorePassword = System.getenv('THREADLENS_KEYSTORE_PASSWORD')
+def keyAliasValue = System.getenv('THREADLENS_KEY_ALIAS')
+def keyPasswordValue = System.getenv('THREADLENS_KEY_PASSWORD')
+def signingConfigured = [keyStorePath, keyStorePassword, keyAliasValue, keyPasswordValue].every { it != null && !it.trim().isEmpty() } && new File(keyStorePath ?: '.').isFile()
+
+android {
+    signingConfigs {
+        release {
+            if (signingConfigured) {
+                storeFile new File(keyStorePath)
+                storePassword keyStorePassword
+                keyAlias keyAliasValue
+                keyPassword keyPasswordValue
+            }
+        }
+    }
+    buildTypes {
+        release {
+            if (signingConfigured) signingConfig signingConfigs.release
+        }
+    }
+}
+
+tasks.configureEach { task ->
+    if (task.name in ['assembleRelease', 'bundleRelease']) {
+        task.doFirst {
+            if (!signingConfigured) {
+                throw new GradleException('Release signing unavailable: set THREADLENS_KEYSTORE_PATH, THREADLENS_KEYSTORE_PASSWORD, THREADLENS_KEY_ALIAS and THREADLENS_KEY_PASSWORD. No unsigned release will be delivered.')
+            }
+        }
+    }
+}

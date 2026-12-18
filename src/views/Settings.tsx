@@ -1,0 +1,197 @@
+import { useEffect, useRef, useState } from 'react';
+import { CONNECTORS, STATUS_LABELS } from '../integrations/connectors';
+import { PLATFORM_LABELS, type Theme, type ViewMode } from '../models';
+import { exportFilename, parseBackup, toCsv, toJson } from '../storage/backup';
+import { exportTextFile } from '../integrations/nativeFiles';
+import { useLibrary, type ImportSummary } from '../store';
+
+const CONFIRM_WORD = 'SUPPRIMER';
+
+export function Settings() {
+  const lib = useLibrary();
+  const { settings, updateSettings, items, collections, history, clearHistory, exportData, importBackup, deleteAllData } = lib;
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [importMsg, setImportMsg] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const [confirmText, setConfirmText] = useState('');
+  const [deleted, setDeleted] = useState(false);
+  const [storage, setStorage] = useState<{ persisted: boolean | null; usage: number | null }>({ persisted: null, usage: null });
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const persisted = (await navigator.storage?.persisted?.().catch(() => null)) ?? null;
+      const estimate = (await navigator.storage?.estimate?.().catch(() => null)) ?? null;
+      if (!cancelled) setStorage({ persisted, usage: estimate?.usage ?? null });
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [items.length]);
+
+  async function onExportJson() {
+    await exportTextFile(exportFilename('json'), toJson(exportData()), 'application/json');
+  }
+
+  async function onExportCsv() {
+    await exportTextFile(exportFilename('csv'), toCsv(items, collections), 'text/csv');
+  }
+
+  async function onImportFile(file: File | undefined) {
+    if (!file) return;
+    setImportMsg(null);
+    // Reject before File.text() allocates the entire file in WebView memory.
+    if (file.size > 50 * 1024 * 1024) {
+      setImportMsg({ kind: 'error', text: 'Ce fichier dépasse la limite de 50 Mo.' });
+      if (fileRef.current) fileRef.current.value = '';
+      return;
+    }
+    try {
+      const parsed = parseBackup(await file.text());
+      if (!parsed.ok) {
+        setImportMsg({ kind: 'error', text: parsed.error });
+      } else {
+        const summary: ImportSummary = await importBackup(parsed.backup);
+        const parts = [`${summary.added} contenu(s) ajouté(s)`];
+        if (summary.duplicates) parts.push(`${summary.duplicates} déjà présent(s), ignoré(s)`);
+        if (summary.skipped) parts.push(`${summary.skipped} invalide(s), ignoré(s)`);
+        if (summary.collectionsAdded) parts.push(`${summary.collectionsAdded} collection(s) ajoutée(s)`);
+        setImportMsg({ kind: 'ok', text: parts.join(' · ') + '.' });
+      }
+    } catch {
+      setImportMsg({ kind: 'error', text: 'Impossible de lire ce fichier. Vérifie qu’il est accessible et qu’il s’agit d’une sauvegarde JSON ThreadLens.' });
+    } finally {
+      if (fileRef.current) fileRef.current.value = '';
+    }
+  }
+
+  async function onDeleteAll() {
+    await deleteAllData();
+    setConfirming(false);
+    setConfirmText('');
+    setDeleted(true);
+  }
+
+  return (
+    <div className="page settings">
+      <h1>Paramètres</h1>
+      <p className="lead">Préférences, confidentialité et gestion de tes données.</p>
+
+      <section aria-labelledby="prefs">
+        <h2 id="prefs">Préférences</h2>
+        <div className="field">
+          <label htmlFor="pref-theme">Thème</label>
+          <select id="pref-theme" value={settings.theme} onChange={(e) => updateSettings({ theme: e.target.value as Theme })}>
+            <option value="light">Clair</option>
+            <option value="dark">Sombre</option>
+            <option value="color">Coloré</option>
+          </select>
+        </div>
+        <div className="field">
+          <label htmlFor="pref-view">Affichage des collections</label>
+          <select id="pref-view" value={settings.viewMode} onChange={(e) => updateSettings({ viewMode: e.target.value as ViewMode })}>
+            <option value="cards">Cartes</option>
+            <option value="list">Liste</option>
+            <option value="compact">Compact</option>
+          </select>
+        </div>
+      </section>
+
+      <section aria-labelledby="privacy">
+        <h2 id="privacy">Confidentialité</h2>
+        <p>
+          Les contenus enregistrés, notes, tags, collections et relations restent dans le stockage local de cet appareil. Aucun compte n’est requis. Dès qu’une URL valide est saisie dans le formulaire d’ajout ou de modification, l’application tente automatiquement une extraction après un court délai. L’URL complète et le nom de la plateforme sont envoyés au serveur ThreadLens par HTTPS. Le serveur consulte la page publique ou un endpoint oEmbed public, puis renvoie les métadonnées. Les notes et le contenu de la bibliothèque ne sont pas transmis. Évite les URL contenant des jetons d’accès, codes privés ou identifiants de session : les paramètres du lien sont transmis au serveur.
+        </p>
+        <label className="checkbox">
+          <input type="checkbox" checked={settings.saveSearchHistory} onChange={(e) => updateSettings({ saveSearchHistory: e.target.checked })} />
+          Garder l’historique de mes recherches
+        </label>
+        <p><a href="/privacy">Lire la politique de confidentialité</a> · <a href="/support">Contacter le support</a></p>
+        <button type="button" className="button" onClick={clearHistory} disabled={history.length === 0}>
+          Effacer l’historique de recherche ({history.length})
+        </button>
+        <p className="muted small">
+          Stockage persistant :{' '}
+          {storage.persisted === null ? 'inconnu' : storage.persisted ? 'accordé par le navigateur' : 'non accordé (le navigateur pourrait libérer de l’espace en cas de manque de place)'}
+          {storage.usage !== null && ` · espace utilisé par ce site : ${(storage.usage / 1024).toFixed(0)} Ko`}
+        </p>
+      </section>
+
+      <section aria-labelledby="data">
+        <h2 id="data">Tes données</h2>
+        <p>
+          {items.length} contenu(s), {collections.length} collection(s). Exporte une copie de sauvegarde avant de changer d’appareil ou de navigateur.
+        </p>
+        <div className="row-buttons">
+          <button type="button" className="button primary" onClick={() => void onExportJson()}>
+            Exporter en JSON (complet)
+          </button>
+          <button type="button" className="button" onClick={() => void onExportCsv()} disabled={items.length === 0}>
+            Exporter en CSV (tableur)
+          </button>
+        </div>
+        <div className="field">
+          <label htmlFor="import-file">Restaurer une sauvegarde ThreadLens (.json)</label>
+          <input id="import-file" ref={fileRef} type="file" accept="application/json,.json" onChange={(e) => void onImportFile(e.target.files?.[0])} />
+          <p className="muted small">
+            Le sélecteur de documents Android s'ouvre sans permission de stockage étendue. L'import ajoute ce qui manque sans remplacer les données existantes ; seuls les fichiers JSON ThreadLens sont acceptés.
+          </p>
+          {importMsg && (
+            <p className={importMsg.kind === 'error' ? 'error' : 'success'} role="status">
+              {importMsg.text}
+            </p>
+          )}
+        </div>
+      </section>
+
+      <section aria-labelledby="integrations">
+        <h2 id="integrations">Intégrations</h2>
+        <p className="muted">Statut réel de chaque intégration. Rien n’est simulé : ce qui n’est pas actif n’existe pas encore ou n’est pas configuré.</p>
+        <ul className="connectors">
+          {CONNECTORS.map((c) => (
+            <li key={c.id} className="card">
+              <div className="connector-head">
+                <strong>{c.name}</strong>
+                <span className={`badge ${c.status === 'active' ? 'ok' : ''}`}>{STATUS_LABELS[c.status]}</span>
+              </div>
+              <p>{c.description}</p>
+              <p className="muted small">
+                Plateformes : {c.platforms === 'all' ? 'toutes' : c.platforms.map((p) => PLATFORM_LABELS[p]).join(', ')}
+              </p>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section aria-labelledby="danger" className="danger-zone">
+        <h2 id="danger">Supprimer mes données</h2>
+        <p>Efface définitivement tous tes contenus, collections, relations et l’historique de recherche de cet appareil. Pense à exporter avant.</p>
+        {deleted && (
+          <p className="success" role="status">
+            Toutes tes données ont été supprimées.
+          </p>
+        )}
+        {!confirming ? (
+          <button type="button" className="button danger" onClick={() => { setConfirming(true); setDeleted(false); }}>
+            Supprimer toutes mes données…
+          </button>
+        ) : (
+          <div className="form">
+            <div className="field">
+              <label htmlFor="confirm-delete">Écris {CONFIRM_WORD} pour confirmer</label>
+              <input id="confirm-delete" type="text" value={confirmText} autoComplete="off" onChange={(e) => setConfirmText(e.target.value)} />
+            </div>
+            <div className="row-buttons">
+              <button type="button" className="button danger" disabled={confirmText !== CONFIRM_WORD} onClick={() => void onDeleteAll()}>
+                Supprimer définitivement
+              </button>
+              <button type="button" className="button" onClick={() => { setConfirming(false); setConfirmText(''); }}>
+                Annuler
+              </button>
+            </div>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}

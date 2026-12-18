@@ -1,0 +1,37 @@
+# Déploiement ThreadLens sur Cloudflare Workers
+
+Le domaine de production configuré est `https://threadlens.scholasync.com`.
+Le site est livré par Workers Static Assets (`dist/`) et le même Worker expose `/api/metadata` et `/healthz`. Le client Android embarque le bundle Web dans l'APK ; il appelle l'API publique ThreadLens sur HTTPS pour l'extraction de métadonnées. Il ne dépend pas d'un `server.url` distant pour afficher l'interface.
+
+## Ressources ciblées
+
+- Worker : `threadlens`.
+- Domaine personnalisé : `threadlens.scholasync.com` (rattachement via `routes`/`custom_domain` dans `wrangler.toml`).
+- Assets statiques : `dist/`, avec navigation SPA.
+- Rate limiting Worker binding : `METADATA_LIMITER`, 30 appels par minute et par clé d'adresse IP, appliqués de façon approximative par localisation Cloudflare.
+- Observability Workers Logs et Traces activées.
+
+Aucun Worker ni enregistrement DNS de ThreadLens n'est créé par ce dépôt avant que le workflow soit exécuté. Le déploiement Wrangler attache le domaine personnalisé après publication du Worker. Le workflow ne touche pas aux scripts Workers `ecoleos`, `scholasync-ai`, `scholasync-bac`, `scholasync-foundations` ou `scholasync-restaurant`.
+
+## Secret GitHub requis
+
+Dans `Settings → Secrets and variables → Actions → New repository secret`, créer :
+
+- `CLOUDFLARE_API_TOKEN` : un jeton Cloudflare restreint au compte du projet, avec `Workers Scripts: Edit` et `Zone: Read`, ainsi que `DNS: Edit` sur la zone `scholasync.com` pour le rattachement du sous-domaine/certificat.
+
+L'identifiant de compte utilisé par le workflow est `d7fdb76575ab4fbc507cfd4d0e7859e9`. Ne jamais placer un jeton dans les fichiers du dépôt.
+
+## Ordre imposé du workflow
+
+`.github/workflows/deploy-threadlens.yml` :
+
+1. régénère le lockfile incomplet depuis `package.json`, installe les paquets, exécute les tests Node/Vitest et le contrôle TypeScript ;
+2. construit la PWA et déploie `threadlens` avec Wrangler ;
+3. attend et vérifie `https://threadlens.scholasync.com/healthz`, `/`, `/privacy` et `/support` ;
+4. seulement après succès de ce déploiement, génère le projet Android, construit le bundle embarqué avec `VITE_METADATA_API_BASE_URL=https://threadlens.scholasync.com`, compile l'APK Debug et le publie comme artefact de 30 jours.
+
+Si le secret Cloudflare est absent, expiré ou insuffisamment autorisé, le déploiement échoue et le job APK ne démarre pas. Aucun APK n'est publié en prétendant que l'API distante est déjà disponible.
+
+## Limites de l'API de métadonnées
+
+Le Worker valide le protocole, les ports, les noms locaux et les adresses IP spéciales, résout les enregistrements A/AAAA via `node:dns` et revalide chaque redirection avant de la suivre. Le runtime Workers effectue lui-même la connexion HTTP(S) ; son API `fetch` ne permet pas d'épingler explicitement l'adresse IP vérifiée pour cette requête. Il subsiste donc une fenêtre théorique DNS-rebinding entre la validation A/AAAA et la résolution interne de `fetch`. Ne pas présenter ce contrôle comme une garantie de pinning DNS.

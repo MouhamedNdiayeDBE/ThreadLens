@@ -1,0 +1,50 @@
+{
+  "name": "threadlens",
+  "private": true,
+  "version": "0.2.6",
+  "description": "ThreadLens : bibliothèque personnelle pour enregistrer, annoter et retrouver des ressources web.",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "start": "node server/index.cjs",
+    "test:metadata": "node --test server/metadata.test.cjs",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "build:android": "node scripts/build-android-web.mjs",
+    "android:setup": "node scripts/android-setup.mjs",
+    "android:release": "node scripts/android-release.mjs",
+    "cap:sync": "npx cap sync android",
+    "test:server": "node --test server/*.test.cjs worker/*.test.js",
+    "test:url": "vitest run src/services/url.test.ts",
+    "refresh:lockfile": "npm install --package-lock-only",
+    "verify:lockfile": "node scripts/verify-lockfile.mjs",
+    "test:worker": "node --test worker/*.test.js",
+    "deploy:cloudflare": "npx --yes wrangler@4 deploy --config wrangler.toml"
+  },
+  "dependencies": {
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "@capacitor/core": "^9.2.0",
+    "@capacitor/app": "^9.0.2",
+    "@capacitor/android": "^9.2.0",
+    "@capacitor/filesystem": "^9.0.0",
+    "@capacitor/share": "^9.0.2"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "fake-indexeddb": "^6.2.9",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.3",
+    "vitest": "^5.1.2",
+    "@capacitor/cli": "^9.2.0",
+    "@types/node": "^22.20.8"
+  },
+  "engines": {
+    "node": ">=22.16.0",
+    "npm": ">=10.0.0"
+  }
+}

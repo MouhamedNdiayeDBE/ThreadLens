@@ -1,0 +1,39 @@
+name = "threadlens"
+main = "worker/index.js"
+compatibility_date = "2026-12-18"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = false
+
+routes = [
+  { pattern = "threadlens.scholasync.com", custom_domain = true }
+]
+
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = ["/api/*", "/healthz", "/sw.js", "/", "/index.html", "/privacy", "/privacy/*", "/support", "/support/*"]
+
+[[ratelimits]]
+name = "METADATA_LIMITER"
+namespace_id = "2612182602"
+
+[ratelimits.simple]
+limit = 30
+period = 60
+
+[observability]
+enabled = true
+head_sampling_rate = 1
+
+[observability.logs]
+enabled = true
+head_sampling_rate = 1
+persist = true
+invocation_logs = true
+
+[observability.traces]
+enabled = true
+head_sampling_rate = 0.1
+persist = true
+

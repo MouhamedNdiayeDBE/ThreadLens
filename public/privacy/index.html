@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="index,follow">
+  <meta name="description" content="Politique de confidentialité de ThreadLens : stockage local de la bibliothèque et traitement des URL pour les métadonnées publiques.">
+  <meta name="theme-color" content="#17162f">
+  <title>Politique de confidentialité — ThreadLens</title>
+  <link rel="icon" href="/assets/threadlens-play-icon-512.png">
+  <link rel="stylesheet" href="/assets/threadlens-legal.css">
+</head>
+<body>
+  <main class="legal-page">
+    <a class="legal-brand" href="/" aria-label="Retour à ThreadLens"><img src="/assets/threadlens-logo-option-2-024.png" alt="ThreadLens"></a>
+    <p class="eyebrow">CONFIDENTIALITÉ</p>
+    <h1>Politique de confidentialité</h1>
+    <p class="updated">Version 1.0 · 16 décembre 2026</p>
+
+    <p>ThreadLens est une bibliothèque personnelle de liens. Cette politique décrit les données utilisées par l’application web et Android.</p>
+
+    <h2>1. Données conservées sur votre appareil</h2>
+    <p>Les liens enregistrés, titres, descriptions stockées, notes personnelles, tags, collections, relations entre contenus, passages surlignés, préférences et historique de recherche sont enregistrés dans IndexedDB, dans l’espace local du navigateur ou du WebView Android. Ils ne sont pas envoyés au serveur ThreadLens. Aucun compte n’est nécessaire.</p>
+
+    <h2>2. URL transmises pour les métadonnées</h2>
+    <p>Dès qu’une URL valide est saisie dans le formulaire d’ajout ou de modification, l’application tente automatiquement une extraction après environ 500 millisecondes. L’URL complète et l’identifiant de plateforme sont alors transmis au serveur <code>https://threadlens.scholasync.com/api/metadata</code> par HTTPS. Le serveur valide l’adresse, résout son nom de domaine, puis consulte la page publique ou un endpoint oEmbed public autorisé afin d’obtenir, lorsqu’ils sont disponibles, le titre, la description, le nom du site, l’auteur, l’image et la date de publication. L’URL peut contenir des paramètres de requête ; évitez de transmettre des liens privés, des jetons d’accès ou des paramètres confidentiels.</p>
+
+    <h2>3. Traitement par les sites sources</h2>
+    <p>Pour effectuer la requête, le serveur ThreadLens contacte le domaine indiqué et, selon la plateforme, un service public de métadonnées tel que l’endpoint oEmbed du fournisseur. Ces services reçoivent les informations réseau nécessaires à la requête et peuvent appliquer leurs propres politiques et durées de conservation. Lorsque l’image d’aperçu est affichée, le navigateur ou Android peut aussi la charger directement depuis l’hébergeur de cette image ; cet hébergeur voit alors les informations réseau habituelles de cette requête. Le serveur refuse les identifiants intégrés à la partie utilisateur/mot de passe de l’URL. Il ne peut toutefois pas reconnaître avec certitude les jetons ou codes secrets placés dans le chemin ou les paramètres de requête : ne transmettez jamais un lien contenant un jeton d’accès, un code privé ou un identifiant de session. ThreadLens ne contourne pas les contrôles d’accès et ne récupère pas les contenus privés.</p>
+
+    <h2>4. Données techniques et conservation</h2>
+    <p>Le serveur traite temporairement l’URL, le nom de plateforme, l’adresse IP de connexion et les informations techniques nécessaires à la sécurité et à la limitation du débit. Le compteur anti-abus est conservé uniquement en mémoire, pendant une fenêtre d’une minute. L’application serveur ne conserve pas durablement les URL, les notes ou la bibliothèque et ne maintient pas de cache durable des métadonnées. Les journaux applicatifs ThreadLens sont configurés pour ne pas écrire l’URL, ses paramètres ou l’adresse IP ; la configuration de déploiement fournie désactive aussi les journaux d’accès Caddy. Le fournisseur d’hébergement, le réseau de diffusion/proxy DNS éventuel et les services tiers d’images ou de métadonnées peuvent toutefois traiter des données techniques conformément à leurs propres conditions et réglages. Leur configuration et leurs durées de conservation doivent être vérifiées auprès de l’hébergeur avant publication.</p>
+
+    <h2>5. Exportation et suppression</h2>
+    <p>Vous pouvez exporter votre bibliothèque en JSON ou CSV depuis Paramètres. Le fichier exporté contient les éléments de votre bibliothèque et doit être conservé dans un emplacement que vous contrôlez. Vous pouvez supprimer l’ensemble des données locales depuis Paramètres ; cette action efface les contenus, collections, relations et l’historique de recherche sur l’appareil utilisé. La désinstallation de l’application Android peut également supprimer les données privées de son espace local. La sauvegarde automatique Android vers les services cloud et le transfert automatique vers un autre appareil sont désactivés pour cette version ; utilisez un export JSON pour déplacer volontairement votre bibliothèque. Les fichiers exportés ne sont pas supprimés automatiquement.</p>
+
+    <h2>6. Hors connexion</h2>
+    <p>La bibliothèque et les fiches déjà enregistrées restent consultables hors connexion. L’extraction de nouvelles métadonnées exige une connexion Internet ; vous pouvez néanmoins enregistrer un lien et compléter son titre manuellement.</p>
+
+    <h2>7. Publicité, suivi et compte</h2>
+    <p>Cette version n’intègre pas de publicité, de profilage publicitaire, d’analytics tiers ni de SDK de suivi. Elle ne nécessite pas de compte utilisateur.</p>
+
+    <h2>8. Contact</h2>
+    <p>Pour toute question relative à la confidentialité, écrivez à <a href="mailto:contact@scholasync.com?subject=ThreadLens%20-%20Confidentialit%C3%A9">contact@scholasync.com</a>.</p>
+
+    <footer><a href="/">Retour à ThreadLens</a> · <a href="/support">Support</a></footer>
+  </main>
+</body>
+</html>
