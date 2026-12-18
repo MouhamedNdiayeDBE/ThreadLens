@@ -133,10 +133,12 @@ jobs:
         with:
           packages: 'platform-tools'
 
-      - name: Installer Android API 36 et Build Tools 36
+      - name: Installer Android API 37.0 et Build Tools 37
         run: |
           yes | sdkmanager --licenses >/dev/null || true
-          sdkmanager --install 'platforms;android-36' 'build-tools;36.0.0' 'platform-tools'
+          sdkmanager --channel=3 --install 'platforms;android-37.0' 'build-tools;37.0.0' 'platform-tools'
+          test -s "$ANDROID_HOME/platforms/android-37.0/android.jar"
+          test -x "$ANDROID_HOME/build-tools/37.0.0/apksigner"
 
       - name: Régénérer le lockfile incomplet puis installer proprement
         run: |
@@ -161,7 +163,7 @@ jobs:
       - name: Vérifier le paquet APK
         run: |
           test -s android/app/build/outputs/apk/debug/app-debug.apk
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose android/app/build/outputs/apk/debug/app-debug.apk
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose android/app/build/outputs/apk/debug/app-debug.apk
           sha256sum android/app/build/outputs/apk/debug/app-debug.apk
 
       - name: Publier l'APK comme artefact téléchargeable
