@@ -1,7 +1,7 @@
 {
   "name": "threadlens",
   "private": true,
-  "version": "0.2.7",
+  "version": "0.2.8",
   "description": "ThreadLens : bibliothèque personnelle pour enregistrer, annoter et retrouver des ressources web.",
   "type": "module",
   "scripts": {
