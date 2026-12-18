@@ -70,9 +70,16 @@ jobs:
         run: |
           set -euo pipefail
           hostname="threadlens.scholasync.com"
+          browser_ua='Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+          browser_headers=(
+            --user-agent "$browser_ua"
+            --header 'Accept: text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8'
+            --header 'Accept-Language: fr-FR,fr;q=0.9,en-US;q=0.8,en;q=0.7'
+            --compressed
+          )
           health_body=""
           for attempt in {1..18}; do
-            if health_body="$(curl --location --max-redirs 5 --connect-timeout 15 --max-time 30 --fail --silent --show-error "https://$hostname/healthz" 2>&1)"; then
+            if health_body="$(curl "${browser_headers[@]}" --location --max-redirs 5 --connect-timeout 15 --max-time 30 --fail --silent --show-error "https://$hostname/healthz" 2>&1)"; then
               if grep -q '"service"[[:space:]]*:[[:space:]]*"threadlens"' <<<"$health_body"; then
                 break
               fi
@@ -86,11 +93,11 @@ jobs:
           done
 
           for path in / /privacy /support; do
-            status="$(curl --location --max-redirs 5 --connect-timeout 15 --max-time 30 --fail --silent --show-error --output /dev/null --write-out '%{http_code}' "https://$hostname$path")"
+            status="$(curl "${browser_headers[@]}" --location --max-redirs 5 --connect-timeout 15 --max-time 30 --fail --silent --show-error --output /dev/null --write-out '%{http_code}' "https://$hostname$path")"
             test "$status" = '200'
           done
 
-          api_status="$(curl --location --max-redirs 5 --connect-timeout 15 --max-time 30 \
+          api_status="$(curl "${browser_headers[@]}" --location --max-redirs 5 --connect-timeout 15 --max-time 30 \
             --silent --show-error --output /dev/null --write-out '%{http_code}' \
             -H 'content-type: application/json' \
             --data '{"url":"http://127.0.0.1","platform":"web"}' \
