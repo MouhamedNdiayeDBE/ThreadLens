@@ -11,16 +11,23 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(IncomingSharePlugin.class);
         super.onCreate(savedInstanceState);
 
-        // Older Huawei/Android System WebViews may use legacy viewport defaults.
-        // Honour index.html's width=device-width meta tag and never zoom the whole
-        // page out to an overview width on narrow devices such as the Honor 9 Lite.
+        // Use the physical WebView width in CSS pixels. On older Huawei WebView
+        // versions, the wide-viewport fallback can leave a desktop-sized layout
+        // viewport even when index.html declares width=device-width.
         if (getBridge() != null && getBridge().getWebView() != null) {
             WebView webView = getBridge().getWebView();
             WebSettings settings = webView.getSettings();
-            settings.setUseWideViewPort(true);
+            settings.setUseWideViewPort(false);
             settings.setLoadWithOverviewMode(false);
-            webView.setInitialScale(0);
-            webView.requestLayout();
+
+            // Capacitor may have started the first navigation before Activity
+            // configuration finishes. Reload once with the final viewport settings.
+            webView.post(() -> {
+                webView.requestLayout();
+                if (webView.getUrl() != null) {
+                    webView.reload();
+                }
+            });
         }
     }
 }
