@@ -11,7 +11,7 @@ const appIdMatch = capacitorConfig.match(/appId\s*:\s*['"]([^'"]+)['"]/);
 if (!appIdMatch) throw new Error('Impossible de lire appId dans capacitor.config.ts.');
 const appId = appIdMatch[1];
 const versionName = packageJson.version;
-const versionCode = Number(process.env.THREADLENS_VERSION_CODE || 28);
+const versionCode = Number(process.env.THREADLENS_VERSION_CODE || 29);
 const minSdk = Number(process.env.THREADLENS_MIN_SDK || 26);
 const compileSdk = Number(process.env.THREADLENS_COMPILE_SDK || 37);
 const targetSdk = Number(process.env.THREADLENS_TARGET_SDK || 37);
