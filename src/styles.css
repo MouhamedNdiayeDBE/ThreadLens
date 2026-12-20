@@ -2622,3 +2622,315 @@ main, .page, .settings, .library-page, .library-workspace,
     min-width: 0;
   }
 }
+
+
+/* =====================================================================
+   Legacy Android / forced-wide-viewport fallback
+   Some older Android WebViews expose a desktop layout viewport even when
+   the physical phone screen is narrow. device-layout.js measures screen.width
+   and sets --threadlens-layout-width before the app is mounted.
+   ===================================================================== */
+html[data-device-layout='compact'],
+html[data-device-layout='compact'] body,
+html[data-device-layout='compact'] #root,
+html[data-device-layout='compact'] .app,
+html[data-device-layout='compact'] .content,
+html[data-device-layout='compact'] .content-library,
+html[data-device-layout='compact'] .content-settings,
+html[data-device-layout='compact'] .content-secondary,
+html[data-device-layout='compact'] main {
+  width: var(--threadlens-layout-width) !important;
+  max-width: var(--threadlens-layout-width) !important;
+  min-width: 0 !important;
+}
+html[data-device-layout='compact'] {
+  overflow-x: hidden !important;
+}
+html[data-device-layout='compact'] body {
+  overflow-x: hidden !important;
+}
+html[data-device-layout='compact'] .app {
+  display: flex !important;
+  flex-direction: column !important;
+  min-height: 100vh;
+  padding: 0 !important;
+  overflow-x: hidden !important;
+}
+html[data-device-layout='compact'] .sidebar {
+  position: relative !important;
+  top: auto !important;
+  z-index: 50 !important;
+  display: flex !important;
+  flex: 0 0 auto !important;
+  flex-direction: row !important;
+  flex-wrap: wrap !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  width: var(--threadlens-layout-width) !important;
+  height: auto !important;
+  min-height: 0 !important;
+  max-height: none !important;
+  gap: 8px 10px !important;
+  padding: 8px 58px 9px 12px !important;
+  overflow: visible !important;
+  border-radius: 0 !important;
+}
+html[data-device-layout='compact'] .sidebar .brand {
+  display: inline-flex !important;
+  flex: 0 1 auto !important;
+  width: auto !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  min-height: 40px !important;
+  padding: 0 !important;
+}
+html[data-device-layout='compact'] .sidebar .brand-lockup {
+  display: block !important;
+  width: 150px !important;
+  max-width: 100% !important;
+  height: auto !important;
+}
+html[data-device-layout='compact'] .sidebar nav.primary-nav {
+  position: static !important;
+  inset: auto !important;
+  z-index: auto !important;
+  display: block !important;
+  flex: 1 0 100% !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+html[data-device-layout='compact'] .sidebar nav.primary-nav ul {
+  display: flex !important;
+  flex-direction: row !important;
+  flex-wrap: wrap !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
+  gap: 6px !important;
+  width: 100% !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  list-style: none !important;
+}
+html[data-device-layout='compact'] .sidebar nav.primary-nav li {
+  display: block !important;
+  flex: 0 0 auto !important;
+  width: auto !important;
+  min-width: 0 !important;
+}
+html[data-device-layout='compact'] .sidebar nav.primary-nav .nav-link {
+  display: inline-flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  width: auto !important;
+  min-width: 0 !important;
+  min-height: 44px !important;
+  padding: 0 11px !important;
+  gap: 7px !important;
+  font-size: .74rem !important;
+}
+html[data-device-layout='compact'] .sidebar-bottom,
+html[data-device-layout='compact'] .sidebar-foot {
+  display: none !important;
+}
+html[data-device-layout='compact'] .content,
+html[data-device-layout='compact'] .content-library,
+html[data-device-layout='compact'] .content-settings,
+html[data-device-layout='compact'] .content-secondary,
+html[data-device-layout='compact'] main,
+html[data-device-layout='compact'] main.main-library,
+html[data-device-layout='compact'] main.main-settings,
+html[data-device-layout='compact'] main.main-secondary {
+  display: flex;
+  flex-direction: column;
+  width: var(--threadlens-layout-width) !important;
+  max-width: var(--threadlens-layout-width) !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  overflow: visible;
+}
+html[data-device-layout='compact'] .library-page {
+  display: flex !important;
+  flex-direction: column !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  gap: 12px !important;
+  padding: 16px 10px 28px !important;
+}
+html[data-device-layout='compact'] .library-topbar,
+html[data-device-layout='compact'] .library-title-row,
+html[data-device-layout='compact'] .library-toolbar-row,
+html[data-device-layout='compact'] .library-toolbar-actions,
+html[data-device-layout='compact'] .library-tabs-row,
+html[data-device-layout='compact'] .library-workspace {
+  width: 100% !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+}
+html[data-device-layout='compact'] .library-topbar {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 10px !important;
+  padding: 0 !important;
+}
+html[data-device-layout='compact'] .library-title-row {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  align-items: center !important;
+  gap: 8px !important;
+  padding-right: 48px !important;
+}
+html[data-device-layout='compact'] .library-title-row h1 {
+  max-width: 100% !important;
+  font-size: 1.4rem !important;
+  line-height: 1.2 !important;
+  overflow-wrap: anywhere !important;
+  word-break: normal !important;
+  white-space: normal !important;
+}
+html[data-device-layout='compact'] .library-toolbar-row {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: stretch !important;
+  gap: 8px !important;
+}
+html[data-device-layout='compact'] .library-search {
+  display: flex !important;
+  flex: 1 1 auto !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  max-width: none !important;
+  height: 44px !important;
+}
+html[data-device-layout='compact'] .library-toolbar-actions {
+  display: flex !important;
+  flex: 1 1 auto !important;
+  flex-wrap: wrap !important;
+  align-items: center !important;
+  justify-content: flex-end !important;
+  gap: 7px !important;
+}
+html[data-device-layout='compact'] .collection-filter-wrap {
+  display: inline-flex !important;
+  flex: 1 1 130px !important;
+  min-width: 0 !important;
+  max-width: none !important;
+}
+html[data-device-layout='compact'] .collection-filter-wrap select {
+  width: 100% !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+}
+html[data-device-layout='compact'] .library-tabs-row {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  align-items: center !important;
+  gap: 8px !important;
+}
+html[data-device-layout='compact'] .library-view-tabs {
+  display: grid !important;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  width: 100% !important;
+  max-width: 330px !important;
+  min-width: 0 !important;
+}
+html[data-device-layout='compact'] .library-view-tabs button {
+  width: 100% !important;
+  min-width: 0 !important;
+  min-height: 38px !important;
+  padding: 0 5px !important;
+  font-size: .7rem !important;
+}
+html[data-device-layout='compact'] .library-count {
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+}
+html[data-device-layout='compact'] .library-workspace {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) !important;
+  align-items: start !important;
+  gap: 15px !important;
+  min-height: 0 !important;
+}
+html[data-device-layout='compact'] .library-list-column,
+html[data-device-layout='compact'] .library-detail-column,
+html[data-device-layout='compact'] .library-entry-list,
+html[data-device-layout='compact'] .library-journal,
+html[data-device-layout='compact'] .library-gallery-grid,
+html[data-device-layout='compact'] .library-entry,
+html[data-device-layout='compact'] .library-detail-card,
+html[data-device-layout='compact'] .library-detail-empty {
+  width: 100% !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+}
+html[data-device-layout='compact'] .library-detail-card,
+html[data-device-layout='compact'] .library-detail-empty {
+  min-height: 0 !important;
+}
+html[data-device-layout='compact'] .library-detail-hero {
+  min-width: 0 !important;
+  flex-wrap: wrap !important;
+  padding: 14px 12px !important;
+}
+html[data-device-layout='compact'] .library-detail-hero-copy,
+html[data-device-layout='compact'] .library-detail-body,
+html[data-device-layout='compact'] .library-entry-copy {
+  min-width: 0 !important;
+  max-width: 100% !important;
+  overflow-wrap: anywhere;
+}
+html[data-device-layout='compact'] .library-metadata > div {
+  min-width: 0 !important;
+  grid-template-columns: minmax(0, 38%) minmax(0, 1fr) !important;
+  gap: 8px !important;
+}
+html[data-device-layout='compact'] .library-detail-actions {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+}
+html[data-device-layout='compact'] .library-detail-actions > * { min-width: 0 !important; }
+html[data-device-layout='compact'] .floating-controls {
+  position: absolute !important;
+  top: 8px !important;
+  right: auto !important;
+  left: calc(var(--threadlens-layout-width) - 48px) !important;
+}
+html[data-device-layout='compact'] .modal {
+  width: calc(var(--threadlens-layout-width) - 16px) !important;
+  max-width: calc(var(--threadlens-layout-width) - 16px) !important;
+  max-height: calc(100vh - 16px) !important;
+}
+html[data-device-layout='compact'] main.main-settings,
+html[data-device-layout='compact'] main.main-secondary {
+  padding: 22px 12px 32px !important;
+}
+html[data-device-layout='compact'] .page,
+html[data-device-layout='compact'] .settings,
+html[data-device-layout='compact'] .page > * {
+  width: 100% !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+}
+html[data-device-layout='compact'] .row,
+html[data-device-layout='compact'] .two-col,
+html[data-device-layout='compact'] .steps,
+html[data-device-layout='compact'] .filters,
+html[data-device-layout='compact'] .collection-grid {
+  grid-template-columns: minmax(0, 1fr) !important;
+}
+@media screen and (max-device-width: 620px) {
+  html[data-device-layout='compact'] .sidebar .brand-lockup { width: 145px !important; }
+  html[data-device-layout='compact'] .library-view-tabs { max-width: none !important; }
+  html[data-device-layout='compact'] .library-metadata > div { grid-template-columns: minmax(0, 1fr) !important; gap: 3px !important; }
+  html[data-device-layout='compact'] .library-detail-actions { grid-template-columns: minmax(0, 1fr) !important; }
+}
