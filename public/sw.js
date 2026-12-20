@@ -2,7 +2,7 @@
 'use strict';
 
 const CACHE_PREFIX = 'threadlens-shell-';
-const CACHE_NAME = `${CACHE_PREFIX}0.2.9-r1`;
+const CACHE_NAME = `${CACHE_PREFIX}0.2.10-r1`;
 const PRECACHE_URLS = ['/', '/manifest.webmanifest', '/privacy/', '/support/'];
 
 self.addEventListener('install', (event) => {
