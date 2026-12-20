@@ -3,7 +3,7 @@
 
 const CACHE_PREFIX = 'threadlens-shell-';
 const CACHE_NAME = `${CACHE_PREFIX}0.2.10-r1`;
-const PRECACHE_URLS = ['/', '/manifest.webmanifest', '/privacy/', '/support/'];
+const PRECACHE_URLS = ['/', '/manifest.webmanifest', '/device-layout.js', '/privacy/', '/support/'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil((async () => {
@@ -72,7 +72,7 @@ self.addEventListener('fetch', (event) => {
   // Cache-first for same-origin static resources: built JS/CSS, local fonts,
   // icons and the web manifest. Hashed build assets are immutable by design;
   // the cache name changes for each application delivery.
-  if (url.pathname.startsWith('/assets/') || url.pathname === '/manifest.webmanifest') {
+  if (url.pathname.startsWith('/assets/') || url.pathname === '/manifest.webmanifest' || url.pathname === '/device-layout.js') {
     event.respondWith((async () => {
       const cache = await caches.open(CACHE_NAME);
       const cached = await cache.match(request);
