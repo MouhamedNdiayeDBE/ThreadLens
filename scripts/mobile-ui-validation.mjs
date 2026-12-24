@@ -106,7 +106,9 @@ async function validateViewport(browser, width, height) {
     await page.getByLabel('Titre').fill('Validation tactile ' + width + 'px');
     await page.getByLabel('Notes').fill('Note de validation mobile ' + width);
     await page.getByRole('button', { name: 'Enregistrer', exact: true }).tap();
-    await page.getByText('Validation tactile ' + width + 'px').waitFor({ timeout: 15_000 });
+    await page.locator('dialog[open]').waitFor({ state: 'detached', timeout: 15_000 });
+    const savedMobileCard = page.locator('.mobile-item-card').filter({ hasText: 'Validation tactile ' + width + 'px' });
+    await savedMobileCard.waitFor({ timeout: 15_000 });
 
     await page.getByRole('link', { name: 'Recherche' }).tap();
     await page.getByRole('heading', { name: 'Universal Search' }).waitFor();
