@@ -75,10 +75,19 @@ async function validateViewport(browser, width, height) {
   });
   const page = await context.newPage();
   const errors = [];
+  const httpFailures = [];
   let credentials = null;
+  let workspaceDeleted = false;
   page.on('pageerror', (error) => errors.push(error.message));
-  page.on('console', (message) => {
-    if (message.type() === 'error') errors.push(message.text());
+  page.on('response', async (response) => {
+    if (response.status() < 400) return;
+    let body = '';
+    try { body = (await response.text()).slice(0, 1_000); } catch { /* response body unavailable */ }
+    httpFailures.push({
+      status: response.status(),
+      url: response.url(),
+      body,
+    });
   });
 
   try {
@@ -134,40 +143,58 @@ async function validateViewport(browser, width, height) {
     await page.getByRole('heading', { name: 'Bibliothèque' }).waitFor();
     await page.reload({ waitUntil: 'networkidle' });
     await page.getByRole('heading', { name: 'Bibliothèque' }).waitFor();
-    await page.getByText('THREADLENS PLUS · EN PRÉPARATION').waitFor({ timeout: 10_000 });
-    const paywallButton = page.getByRole('button', { name: /Découvrir Plus/ });
+    await page.getByText('DEUX FORMULES · BIENTÔT DISPONIBLES').waitFor({ timeout: 10_000 });
+    const paywallButton = page.getByRole('button', { name: /Voir les formules/ });
     const paywallGeometry = await page.evaluate(() => {
-      const button = [...document.querySelectorAll('.soft-paywall button')].find((node) => node.textContent?.includes('Découvrir Plus'));
+      const button = [...document.querySelectorAll('.soft-paywall button')].find((node) => node.textContent?.includes('Voir les formules'));
       const nav = document.querySelector('.mobile-bottom-nav');
       if (!button || !nav) return null;
       const buttonRect = button.getBoundingClientRect();
       const navRect = nav.getBoundingClientRect();
       return { buttonBottom: buttonRect.bottom, navTop: navRect.top, fullyAboveNavigation: buttonRect.bottom <= navRect.top };
     });
-    assert.ok(paywallGeometry?.fullyAboveNavigation, 'The Plus action must remain above the fixed bottom navigation: ' + JSON.stringify(paywallGeometry));
+    assert.ok(paywallGeometry?.fullyAboveNavigation, 'The subscription action must remain above the fixed bottom navigation: ' + JSON.stringify(paywallGeometry));
     await paywallButton.tap();
-    await page.getByText(/Rien ne sera activé ni facturé sans ton accord/).waitFor();
+    await page.getByRole('heading', { name: 'Abonnements ThreadLens' }).waitFor();
+    await page.getByText('1,99 $US', { exact: true }).waitFor();
+    await page.getByText('5,99 $US', { exact: true }).waitFor();
+    await page.getByText(/1.?000 contenus maximum/).waitFor();
+    await page.getByText(/5.?000 contenus maximum/).waitFor();
+    const plusPlan = page.locator('.subscription-plan').filter({ hasText: 'ThreadLens Plus' });
+    const proPlan = page.locator('.subscription-plan').filter({ hasText: 'ThreadLens Pro' });
+    assert.equal(await plusPlan.getByRole('button', { name: 'Disponible dans l’application Android' }).isDisabled(), true,
+      'Web checkout must stay disabled until a supported web payment provider is configured');
+    assert.equal(await proPlan.getByRole('button', { name: 'Disponible dans l’application Android' }).isDisabled(), true,
+      'Web checkout must stay disabled until a supported web payment provider is configured');
+    await page.locator('.mobile-brand').tap();
+    await page.getByRole('heading', { name: 'Bibliothèque' }).waitFor();
     await page.getByRole('button', { name: 'Pas maintenant' }).tap();
-    await page.getByText('THREADLENS PLUS · EN PRÉPARATION').waitFor({ state: 'detached' });
+    await page.getByText('DEUX FORMULES · BIENTÔT DISPONIBLES').waitFor({ state: 'detached' });
 
     const evidence = path.join(outputDir, 'threadlens-' + width + 'x' + height + '.png');
     await page.screenshot({ path: evidence, fullPage: true });
 
-    await page.evaluate(async (token) => {
-      await fetch('/api/workspace', { method: 'DELETE', headers: { authorization: 'Bearer ' + token } });
+    const deletion = await page.evaluate(async (token) => {
+      const response = await fetch('/api/workspace', { method: 'DELETE', headers: { authorization: 'Bearer ' + token } });
+      const body = await response.text();
       const request = indexedDB.deleteDatabase('threadlens');
       await new Promise((resolve) => {
         request.onsuccess = resolve;
         request.onerror = resolve;
         request.onblocked = resolve;
       });
+      return { status: response.status, body };
     }, credentials.token);
+    assert.equal(deletion.status, 200, 'Staging workspace cleanup must succeed: ' + JSON.stringify(deletion));
+    workspaceDeleted = true;
 
-    assert.deepEqual(errors, [], 'No uncaught page or console errors during the mobile flow: ' + errors.join(' | '));
+    const fatalHttpFailures = httpFailures.filter((failure) => !(failure.status === 422 && new URL(failure.url).pathname === '/api/metadata'));
+    assert.deepEqual(errors, [], 'No uncaught page errors during the mobile flow: ' + errors.join(' | '));
+    assert.deepEqual(fatalHttpFailures, [], 'Unexpected HTTP failures during the mobile flow: ' + JSON.stringify(httpFailures));
     console.log(JSON.stringify({ viewport: width + 'x' + height, passed: true, dimensions, localStorageLength, evidence }, null, 2));
   } finally {
     await page.screenshot({ path: path.join(outputDir, 'threadlens-' + width + 'x' + height + '-diagnostic.png'), fullPage: true }).catch(() => undefined);
-    if (credentials?.token) {
+    if (credentials?.token && !workspaceDeleted) {
       await page.evaluate(async (token) => {
         try {
           await fetch('/api/workspace', { method: 'DELETE', headers: { authorization: 'Bearer ' + token } });

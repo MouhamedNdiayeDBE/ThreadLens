@@ -53,6 +53,7 @@ export function ItemFormModal({ item, initialUrl = '', onClose, onSaved }: ItemF
   const [showMore, setShowMore] = useState(editing);
   const [submitted, setSubmitted] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState('');
   const [redditTitleRequired, setRedditTitleRequired] = useState(false);
 
   const check = useMemo(() => parseUserUrl(url), [url]);
@@ -126,6 +127,7 @@ export function ItemFormModal({ item, initialUrl = '', onClose, onSaved }: ItemF
     }
     setRedditTitleRequired(false);
     setSaving(true);
+    setSaveError('');
     const input = {
       url: check.url,
       title: titleTouched.current ? title : '',
@@ -141,23 +143,30 @@ export function ItemFormModal({ item, initialUrl = '', onClose, onSaved }: ItemF
       highlights,
       linkStatus: item?.linkStatus ?? ('unknown' as const),
     };
-    if (item) {
-      await updateItem(item.id, input);
-      onSaved({
-        ...item,
-        ...input,
-        sourceMetadata: sourceMetadata ?? undefined,
-        title: title.trim() || sourceMetadata?.title || (check.ok ? deriveMetadata(check.url).title : item.title),
-        titleSource: titleTouched.current && title.trim() ? 'manual' : sourceMetadata?.title ? 'extracted' : 'derived',
-      });
-    } else {
-      onSaved(await addItem(input));
+    try {
+      if (item) {
+        await updateItem(item.id, input);
+        onSaved({
+          ...item,
+          ...input,
+          sourceMetadata: sourceMetadata ?? undefined,
+          title: title.trim() || sourceMetadata?.title || (check.ok ? deriveMetadata(check.url).title : item.title),
+          titleSource: titleTouched.current && title.trim() ? 'manual' : sourceMetadata?.title ? 'extracted' : 'derived',
+        });
+      } else {
+        onSaved(await addItem(input));
+      }
+    } catch (cause) {
+      setSaveError(cause instanceof Error ? cause.message : 'Impossible d’enregistrer ce contenu.');
+    } finally {
+      setSaving(false);
     }
   }
 
   return (
     <Modal title={editing ? 'Modifier ce contenu' : 'Ajouter un lien'} onClose={onClose}>
       <form onSubmit={onSubmit} noValidate className="form">
+        {saveError && <p className="error" role="alert">{saveError}</p>}
         <div className="field">
           <label htmlFor="f-url">Lien *</label>
           <input

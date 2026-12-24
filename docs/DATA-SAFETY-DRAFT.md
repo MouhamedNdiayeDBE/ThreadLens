@@ -43,3 +43,18 @@ Google définit la collecte comme la transmission de données hors de l’appare
 - Confirmer qu'aucun APM, analytics, crash reporter ou SDK ajouté à la version finale ne change cette déclaration.
 - Relire les types de données Google Play exacts disponibles au jour du dépôt ; classer l'URL avec prudence.
 - Comparer la déclaration aux requêtes réseau réellement observées sur un APK final.
+
+
+## Abonnements Google Play — flux à intégrer à la déclaration avant toute publication payante
+
+| Donnée / flux | Destination | Finalité | Conservation côté ThreadLens | À déclarer / vérifier |
+|---|---|---|---|---|
+| Jeton d'achat Google Play | API ThreadLens puis API Google Play Developer | Vérifier l'achat, son produit, son forfait et son statut | Empreinte SHA-256 et copie chiffrée AES-GCM dans D1 ; aucun jeton conservé en clair | Déclarer le jeton comme donnée liée aux achats / abonnements selon les catégories disponibles dans Play Console. Il s'agit d'un identifiant de transaction, pas d'une donnée de carte bancaire. |
+| Formule et état d'abonnement | Cloudflare D1 | Appliquer les limites Gratuit, Plus ou Pro et vérifier les droits au démarrage | Jusqu'à suppression de l'espace ; état et expiration réactualisés depuis Google Play | Déclarer l'historique d'achat / l'abonnement si le questionnaire le demande. |
+| Identifiant de commande Google Play | Cloudflare D1 | Référence d'assistance et de rapprochement de l'abonnement | Jusqu'à suppression de l'espace | Vérifier la catégorie « informations financières / historique d'achat » et la finalité exacte. |
+
+- Les paiements, cartes et moyens de paiement sont collectés et traités par Google Play ; ThreadLens ne reçoit pas de numéro de carte ni de coordonnées bancaires.
+- Le serveur n'accorde jamais Plus ou Pro à partir du seul état déclaré par le client : il appelle purchases.subscriptionsv2.get de Google Play avant d'enregistrer le droit.
+- Le jeton est associé à l'espace à l'aide de obfuscatedExternalAccountId et le produit/base plan sont vérifiés avant toute activation.
+- Lors du chargement de la bibliothèque, le serveur peut revérifier le jeton chiffré auprès de Google Play afin d'actualiser les renouvellements, annulations et expirations.
+- Ne soumettre la déclaration Data safety définitive qu'après un test réseau d'un achat test et une vérification des flux réels du build Android final.

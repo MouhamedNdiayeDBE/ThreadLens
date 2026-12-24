@@ -3,6 +3,7 @@
 // continue en mémoire et le dit clairement (storageError).
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { DEFAULT_BILLING_STATUS, type BillingStatus } from './billing/plans';
 import {
   DEFAULT_SETTINGS,
   type Collection,
@@ -28,6 +29,7 @@ import {
   type CloudRecord,
   type WorkspaceCredentials,
   type WorkspaceProfile,
+  loadBillingStatus,
 } from './services/workspace';
 
 interface State {
@@ -42,6 +44,7 @@ interface State {
   onboardingFocus: string | null;
   paywallDismissedUntil: number | null;
   plusInterestAt: number | null;
+  billing: BillingStatus;
 }
 
 export interface ImportSummary {
@@ -72,6 +75,7 @@ export interface Library extends State {
   completeOnboarding(focus: string): Promise<void>;
   dismissPaywall(): Promise<void>;
   expressPlusInterest(): Promise<void>;
+  refreshBillingStatus(): Promise<void>;
 }
 
 const MAX_HISTORY = 20;
@@ -121,6 +125,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     onboardingFocus: null,
     paywallDismissedUntil: null,
     plusInterestAt: null,
+    billing: { ...DEFAULT_BILLING_STATUS },
   });
   const ref = useRef(state);
   const credentialsRef = useRef<WorkspaceCredentials | null>(null);
@@ -245,6 +250,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         credentialsRef.current = credentials;
 
         profile = await loadWorkspaceProfile(credentials);
+        let billing: BillingStatus = { ...DEFAULT_BILLING_STATUS };
+        try { billing = await loadBillingStatus(credentials); } catch { /* Keep the free/offline fallback until the billing API is reachable. */ }
         const remote = await loadCloudLibrary(credentials);
         const localLibrary = asCloudLibrary(local);
 
@@ -268,6 +275,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
             ...ref.current,
             ...activeLibrary,
             ...profileFields(profile),
+            billing,
             ready: true,
             storageError: null,
           });
@@ -320,10 +328,12 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
             });
           }
           await db.saveWorkspaceProfile(profile);
-          update({ ...profileFields(profile), storageError: null });
+          const billing = await loadBillingStatus(credentials).catch(() => ({ ...DEFAULT_BILLING_STATUS }));
+          update({ ...profileFields(profile), billing, storageError: null });
         } else {
           await flushPending(credentials);
-          update({ storageError: null });
+          const billing = await loadBillingStatus(credentials).catch(() => ({ ...DEFAULT_BILLING_STATUS }));
+          update({ billing, storageError: null });
         }
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Erreur inconnue';
@@ -352,6 +362,9 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       ...ref.current,
 
       async addItem(input) {
+        if (ref.current.items.length >= ref.current.billing.maxItems) {
+          throw new Error('Limite de contenus atteinte pour le plan ' + ref.current.billing.plan + ' (' + ref.current.billing.maxItems.toLocaleString('fr-FR') + '). Supprime un ancien contenu ou passe à une formule supérieure.');
+        }
         const item = buildItem(input);
         update({ items: [item, ...ref.current.items] });
         await persist(() => db.saveItem(item), { upsert: [{ type: 'item', id: item.id, data: item }] });
@@ -394,6 +407,9 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       },
 
       addCollection(raw) {
+        if (ref.current.collections.length >= ref.current.billing.maxCollections) {
+          return { ok: false, error: 'Limite de collections atteinte pour le plan ' + ref.current.billing.plan + ' (' + ref.current.billing.maxCollections + '). Supprime une collection ou passe à une formule supérieure.' };
+        }
         const check = validName(raw);
         if (!check.ok) return check;
         const collection: Collection = { id: newId(), name: check.name, favorite: false, createdAt: Date.now() };
@@ -487,15 +503,22 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         const collectionIds = new Set(collections.map((c) => c.id));
         const collectionNames = new Set(collections.map((c) => c.name.toLowerCase()));
 
-        const newCollections = backup.collections.filter((c) => !collectionIds.has(c.id) && !collectionNames.has(c.name.toLowerCase()));
+        const collectionCandidates = backup.collections.filter((c) => !collectionIds.has(c.id) && !collectionNames.has(c.name.toLowerCase()));
+        const newCollections = collectionCandidates.slice(0, Math.max(0, ref.current.billing.maxCollections - collections.length));
+        const collectionOverflow = collectionCandidates.length - newCollections.length;
         const knownCollectionIds = new Set([...collectionIds, ...newCollections.map((c) => c.id)]);
 
         let duplicates = 0;
         const pool = [...items];
         const newItems: SavedItem[] = [];
+        let quotaSkippedItems = 0;
         for (const raw of backup.items) {
           if (existingIds.has(raw.id) || findDuplicate(pool, raw.url)) {
             duplicates++;
+            continue;
+          }
+          if (items.length + newItems.length >= ref.current.billing.maxItems) {
+            quotaSkippedItems++;
             continue;
           }
           const item = { ...raw, collectionId: raw.collectionId && knownCollectionIds.has(raw.collectionId) ? raw.collectionId : null };
@@ -519,7 +542,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
           relations: [...newRelations, ...relations],
         });
         await persist(() => db.addMany({ items: newItems, collections: newCollections, relations: newRelations }), { upsert: [...newItems.map((data) => ({ type: 'item' as const, id: data.id, data })), ...newCollections.map((data) => ({ type: 'collection' as const, id: data.id, data })), ...newRelations.map((data) => ({ type: 'relation' as const, id: data.id, data }))] });
-        return { added: newItems.length, duplicates, skipped: backup.skipped, collectionsAdded: newCollections.length };
+        return { added: newItems.length, duplicates, skipped: backup.skipped + quotaSkippedItems + collectionOverflow, collectionsAdded: newCollections.length };
       },
 
       async deleteAllData() {
@@ -544,7 +567,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
           await db.saveWorkspaceProfile(created.profile);
           update({
             items: [], collections: [], relations: [], history: [], settings: DEFAULT_SETTINGS,
-            ...profileFields(created.profile), storageError: null,
+            ...profileFields(created.profile), billing: { ...DEFAULT_BILLING_STATUS }, storageError: null,
           });
         } catch (error) {
           const message = error instanceof Error ? error.message : 'Erreur inconnue';
@@ -552,6 +575,13 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
             onboardingCompletedAt: null, onboardingFocus: null, paywallDismissedUntil: null, plusInterestAt: null,
             storageError: 'La bibliothèque a été supprimée du serveur, mais la préparation du nouvel espace est en attente. Recharge la page lorsque le réseau sera disponible. ' + message });
         }
+      },
+
+      async refreshBillingStatus() {
+        const credentials = credentialsRef.current;
+        if (!credentials) return;
+        const billing = await loadBillingStatus(credentials);
+        update({ billing });
       },
 
       async completeOnboarding(focus) {

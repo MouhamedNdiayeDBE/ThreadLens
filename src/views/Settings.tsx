@@ -4,6 +4,7 @@ import { PLATFORM_LABELS, type Theme, type ViewMode } from '../models';
 import { exportFilename, parseBackup, toCsv, toJson } from '../storage/backup';
 import { exportTextFile } from '../integrations/nativeFiles';
 import { useLibrary, type ImportSummary } from '../store';
+import { SubscriptionPlans } from '../components/SubscriptionPlans';
 
 const CONFIRM_WORD = 'SUPPRIMER';
 
@@ -95,6 +96,12 @@ export function Settings() {
             <option value="compact">Compact</option>
           </select>
         </div>
+      </section>
+
+      <section aria-labelledby="subscriptions" id="subscriptions">
+        <h2 id="subscriptions">Abonnements ThreadLens</h2>
+        <p>Deux formules mensuelles sont prévues pour les bibliothèques qui grandissent. Compare leurs tarifs ci-dessous.</p>
+        <SubscriptionPlans />
       </section>
 
       <section aria-labelledby="privacy">

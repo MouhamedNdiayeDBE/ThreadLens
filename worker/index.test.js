@@ -8,6 +8,7 @@ import { isPublicAddress, parseHtmlMetadata } from './metadata.js';
 function createWorkspaceDb() {
   const workspaces = new Map();
   const records = new Map();
+  const subscriptions = new Map();
 
   function recordKey(workspaceId, type, id) {
     return workspaceId + ':' + type + ':' + id;
@@ -23,14 +24,20 @@ function createWorkspaceDb() {
           return [...workspaces.values()].find((row) => row.token_hash === params[0]) ?? null;
         }
         if (sql.includes('FROM workspaces WHERE id = ?')) return workspaces.get(params[0]) ?? null;
+        if (sql.includes('FROM workspace_subscriptions WHERE workspace_id = ?')) return subscriptions.get(params[0]) ?? null;
+        if (sql.includes('FROM workspace_subscriptions WHERE purchase_token_hash = ?')) {
+          return [...subscriptions.values()].find((row) => row.purchase_token_hash === params[0]) ?? null;
+        }
         return null;
       },
       async all() {
         if (sql.includes('FROM library_records WHERE workspace_id = ?')) {
+          let rows = [...records.values()].filter((row) => row.workspace_id === params[0]);
+          if (sql.includes("record_type IN ('item', 'collection')")) {
+            rows = rows.filter((row) => row.record_type === 'item' || row.record_type === 'collection');
+          }
           return {
-            results: [...records.values()]
-              .filter((row) => row.workspace_id === params[0])
-              .map(({ record_type, record_id, payload_json }) => ({ record_type, record_id, payload_json })),
+            results: rows.map(({ record_type, record_id, payload_json }) => ({ record_type, record_id, payload_json })),
           };
         }
         return { results: [] };
@@ -38,7 +45,7 @@ function createWorkspaceDb() {
       async run() {
         if (sql.startsWith('INSERT INTO workspaces')) {
           const [id, token_hash, created_at, updated_at] = params;
-          workspaces.set(id, { id, token_hash, created_at, updated_at, onboarding_completed_at: null, onboarding_focus: null, paywall_dismissed_until: null, plus_interest_at: null });
+          workspaces.set(id, { id, token_hash, created_at, updated_at, onboarding_completed_at: null, onboarding_focus: null, paywall_dismissed_until: null, plus_interest_at: null, library_migrated_at: null });
           return { success: true };
         }
         if (sql.startsWith('UPDATE workspaces SET ')) {
@@ -53,6 +60,14 @@ function createWorkspaceDb() {
             if (column === 'onboarding_completed_at' && row.onboarding_completed_at !== null) continue;
             row[column] = value;
           }
+          return { success: true };
+        }
+        if (sql.startsWith('INSERT INTO workspace_subscriptions')) {
+          const [workspace_id, plan, product_id, purchase_token_hash, subscription_state, expires_at_ms, auto_renewing, order_id, created_at, updated_at] = params;
+          subscriptions.set(workspace_id, {
+            workspace_id, plan, product_id, purchase_token_hash, subscription_state,
+            expires_at_ms, auto_renewing, order_id, created_at, updated_at,
+          });
           return { success: true };
         }
         if (sql.startsWith('INSERT INTO library_records')) {
@@ -70,6 +85,7 @@ function createWorkspaceDb() {
         }
         if (sql.startsWith('DELETE FROM workspaces WHERE id = ?')) {
           workspaces.delete(params[0]);
+          subscriptions.delete(params[0]);
           return { success: true };
         }
         return { success: true };
@@ -84,7 +100,7 @@ function createWorkspaceDb() {
       for (const current of statements) results.push(await current.run());
       return results;
     },
-    inspect: { workspaces, records },
+    inspect: { workspaces, records, subscriptions },
   };
 }
 
@@ -282,4 +298,146 @@ test('creates isolated anonymous workspaces, syncs records, and deletes only the
     headers: { origin, authorization: 'Bearer ' + created.credentials.token },
   }), env);
   assert.equal(revoked.status, 401);
+});
+
+
+test('enforces the free-plan quotas in D1 and allows edits or swaps at the limit', async () => {
+  const env = createEnv();
+  env.DB = createWorkspaceDb();
+  const origin = 'https://threadlens.scholasync.com';
+  const headers = { origin, 'content-type': 'application/json' };
+
+  const createdResponse = await fetchHandler(new Request(origin + '/api/workspace/create', {
+    method: 'POST', headers, body: '{}',
+  }), env);
+  const created = await createdResponse.json();
+  const authHeaders = { ...headers, authorization: 'Bearer ' + created.credentials.token };
+
+  const firstHundred = Array.from({ length: 100 }, (_, index) => ({
+    type: 'item',
+    id: 'item-' + index,
+    data: { id: 'item-' + index, title: 'Saved ' + index },
+  }));
+  const initial = await fetchHandler(new Request(origin + '/api/library/sync', {
+    method: 'POST',
+    headers: authHeaders,
+    body: JSON.stringify({ upsert: firstHundred, remove: [] }),
+  }), env);
+  assert.equal(initial.status, 200);
+
+  const overLimit = await fetchHandler(new Request(origin + '/api/library/sync', {
+    method: 'POST',
+    headers: authHeaders,
+    body: JSON.stringify({ upsert: [{ type: 'item', id: 'item-100', data: { id: 'item-100' } }], remove: [] }),
+  }), env);
+  assert.equal(overLimit.status, 409);
+  assert.equal((await overLimit.json()).code, 'QUOTA_EXCEEDED');
+
+  const editAtLimit = await fetchHandler(new Request(origin + '/api/library/sync', {
+    method: 'POST',
+    headers: authHeaders,
+    body: JSON.stringify({ upsert: [{ type: 'item', id: 'item-0', data: { id: 'item-0', title: 'Edited' } }], remove: [] }),
+  }), env);
+  assert.equal(editAtLimit.status, 200);
+
+  const swapAtLimit = await fetchHandler(new Request(origin + '/api/library/sync', {
+    method: 'POST',
+    headers: authHeaders,
+    body: JSON.stringify({
+      upsert: [{ type: 'item', id: 'item-100', data: { id: 'item-100', title: 'Replacement' } }],
+      remove: [{ type: 'item', id: 'item-1' }],
+    }),
+  }), env);
+  assert.equal(swapAtLimit.status, 200);
+
+  const fourCollections = Array.from({ length: 4 }, (_, index) => ({
+    type: 'collection',
+    id: 'collection-' + index,
+    data: { id: 'collection-' + index, name: 'Collection ' + index },
+  }));
+  const collectionsRejected = await fetchHandler(new Request(origin + '/api/library/sync', {
+    method: 'POST',
+    headers: authHeaders,
+    body: JSON.stringify({ upsert: fourCollections, remove: [] }),
+  }), env);
+  assert.equal(collectionsRejected.status, 409);
+});
+
+test('allows a one-time legacy library migration above free quotas without deleting records', async () => {
+  const env = createEnv();
+  env.DB = createWorkspaceDb();
+  const origin = 'https://threadlens.scholasync.com';
+  const headers = { origin, 'content-type': 'application/json' };
+  const createdResponse = await fetchHandler(new Request(origin + '/api/workspace/create', {
+    method: 'POST', headers, body: '{}',
+  }), env);
+  const created = await createdResponse.json();
+  const authHeaders = { ...headers, authorization: 'Bearer ' + created.credentials.token };
+
+  const library = {
+    items: Array.from({ length: 105 }, (_, index) => ({ id: 'legacy-' + index, title: 'Legacy ' + index })),
+    collections: Array.from({ length: 4 }, (_, index) => ({ id: 'legacy-collection-' + index, name: 'Legacy ' + index })),
+    relations: [],
+    settings: { viewMode: 'cards', saveSearchHistory: true, theme: 'light' },
+    history: [],
+  };
+  const migrated = await fetchHandler(new Request(origin + '/api/library/replace', {
+    method: 'POST', headers: authHeaders, body: JSON.stringify(library),
+  }), env);
+  assert.equal(migrated.status, 200);
+  assert.equal(env.DB.inspect.records.size, 111);
+  assert.ok(env.DB.inspect.workspaces.get(created.credentials.id).library_migrated_at);
+
+  const laterAddition = await fetchHandler(new Request(origin + '/api/library/sync', {
+    method: 'POST',
+    headers: authHeaders,
+    body: JSON.stringify({ upsert: [{ type: 'item', id: 'new-after-migration', data: { id: 'new-after-migration' } }], remove: [] }),
+  }), env);
+  assert.equal(laterAddition.status, 409);
+
+  const read = await fetchHandler(new Request(origin + '/api/library', {
+    headers: { origin, authorization: 'Bearer ' + created.credentials.token },
+  }), env);
+  const responseLibrary = (await read.json()).library;
+  assert.equal(responseLibrary.items.length, 105);
+  assert.equal(responseLibrary.collections.length, 4);
+});
+
+test('returns free billing by default and rejects Play verification without service credentials', async () => {
+  const env = createEnv();
+  env.DB = createWorkspaceDb();
+  const origin = 'https://threadlens.scholasync.com';
+  const headers = { origin, 'content-type': 'application/json' };
+  const createdResponse = await fetchHandler(new Request(origin + '/api/workspace/create', {
+    method: 'POST', headers, body: '{}',
+  }), env);
+  const created = await createdResponse.json();
+  const authHeaders = { ...headers, authorization: 'Bearer ' + created.credentials.token };
+
+  const status = await fetchHandler(new Request(origin + '/api/billing/status', {
+    headers: { origin, authorization: authHeaders.authorization },
+  }), env);
+  assert.equal(status.status, 200);
+  assert.deepEqual((await status.json()).billing, {
+    plan: 'free',
+    expiresAt: null,
+    subscriptionState: null,
+    autoRenewing: false,
+    billingAvailable: false,
+    maxItems: 100,
+    maxCollections: 3,
+  });
+
+  const verification = await fetchHandler(new Request(origin + '/api/billing/google/verify', {
+    method: 'POST',
+    headers: authHeaders,
+    body: JSON.stringify({ productId: 'threadlens_plus', purchaseToken: 'valid-looking-token-123' }),
+  }), env);
+  assert.equal(verification.status, 503);
+  const rejected = await verification.json();
+  assert.equal(rejected.error, 'Service temporairement indisponible.');
+  const stillFree = await fetchHandler(new Request(origin + '/api/billing/status', {
+    headers: { origin, authorization: authHeaders.authorization },
+  }), env);
+  assert.equal((await stillFree.json()).billing.plan, 'free');
 });
