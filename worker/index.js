@@ -116,6 +116,7 @@ const GOOGLE_PLAY_PRODUCTS = {
   threadlens_pro: 'pro',
 };
 const GOOGLE_PLAY_DEFAULT_PACKAGE = 'com.scholasync.threadlens';
+const GOOGLE_PLAY_BASE_PLAN_ID = 'monthly';
 
 function workspaceProfile(row) {
   return {
@@ -357,9 +358,12 @@ async function getGooglePlayAccessToken(env) {
   return result.access_token;
 }
 
-async function verifyGooglePlayPurchase(env, productId, purchaseToken) {
+async function verifyGooglePlayPurchase(env, productId, purchaseToken, expectedWorkspaceId) {
   const plan = GOOGLE_PLAY_PRODUCTS[productId];
   if (!plan) throw Object.assign(new Error('Identifiant de produit Google Play inconnu.'), { statusCode: 400 });
+  if (typeof expectedWorkspaceId !== 'string' || !expectedWorkspaceId) {
+    throw Object.assign(new Error('Espace ThreadLens manquant pour associer cet achat.'), { statusCode: 400 });
+  }
   if (typeof purchaseToken !== 'string' || purchaseToken.length < 10 || purchaseToken.length > 2_048) {
     throw Object.assign(new Error('Jeton d’achat Google Play invalide.'), { statusCode: 400 });
   }
@@ -381,9 +385,13 @@ async function verifyGooglePlayPurchase(env, productId, purchaseToken) {
     throw Object.assign(new Error('Google Play n’a pas pu confirmer cet achat.'), { statusCode: 502 });
   }
 
+  const accountId = purchase.externalAccountIdentifiers?.obfuscatedExternalAccountId;
+  if (accountId !== expectedWorkspaceId) {
+    throw Object.assign(new Error('Cet achat Google Play n’est pas associé à cette bibliothèque ThreadLens.'), { statusCode: 403 });
+  }
   const lineItem = (Array.isArray(purchase.lineItems) ? purchase.lineItems : [])
-    .find((item) => item.productId === productId);
-  if (!lineItem) throw Object.assign(new Error('Cet achat ne correspond pas à la formule ThreadLens demandée.'), { statusCode: 400 });
+    .find((item) => item.productId === productId && item.offerDetails?.basePlanId === GOOGLE_PLAY_BASE_PLAN_ID);
+  if (!lineItem) throw Object.assign(new Error('Cet achat ne correspond pas au produit et au forfait mensuel ThreadLens attendus.'), { statusCode: 400 });
 
   const expiry = Date.parse(lineItem.expiryTime || '');
   const state = purchase.subscriptionState || 'SUBSCRIPTION_STATE_UNSPECIFIED';
@@ -449,7 +457,7 @@ async function handleWorkspaceApi(request, env, origin, pathname) {
       const body = await readWorkspaceJson(request);
       const productId = typeof body.productId === 'string' ? body.productId : '';
       const purchaseToken = typeof body.purchaseToken === 'string' ? body.purchaseToken : '';
-      const verified = await verifyGooglePlayPurchase(env, productId, purchaseToken);
+      const verified = await verifyGooglePlayPurchase(env, productId, purchaseToken, workspace.id);
       const existingOwner = await env.DB.prepare(
         'SELECT workspace_id FROM workspace_subscriptions WHERE purchase_token_hash = ? LIMIT 1',
       ).bind(verified.purchaseTokenHash).first();
