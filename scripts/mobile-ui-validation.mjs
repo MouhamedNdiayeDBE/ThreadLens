@@ -1,0 +1,157 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { chromium } from 'playwright';
+
+const baseUrl = process.env.THREADLENS_STAGING_URL || 'https://threadlens-staging.mn4043607.workers.dev';
+const outputDir = process.env.MOBILE_EVIDENCE_DIR || 'mobile-evidence';
+await fs.mkdir(outputDir, { recursive: true });
+
+async function readWorkspaceCredentials(page) {
+  return page.evaluate(async () => {
+    const database = await new Promise((resolve, reject) => {
+      const request = indexedDB.open('threadlens', 1);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    return new Promise((resolve, reject) => {
+      const transaction = database.transaction(['meta'], 'readonly');
+      const request = transaction.objectStore('meta').get('workspaceCredentials');
+      request.onsuccess = () => resolve(request.result ?? null);
+      request.onerror = () => reject(request.error);
+    });
+  });
+}
+
+async function addSevenSeedItems(page, token, viewportWidth) {
+  const upsert = Array.from({ length: 7 }, (_, index) => {
+    const id = 'mobile-qa-' + viewportWidth + '-' + index;
+    return {
+      type: 'item',
+      id,
+      data: {
+        id,
+        url: 'https://example.com/mobile-qa-' + index,
+        normalizedUrl: 'https://example.com/mobile-qa-' + index,
+        title: 'Mobile QA item ' + index,
+        titleSource: 'manual',
+        platform: 'web',
+        contentType: 'article',
+        description: '',
+        notes: '',
+        saveContext: '',
+        tags: [],
+        collectionId: null,
+        discoveredAt: null,
+        savedAt: Date.now() + index,
+        updatedAt: Date.now() + index,
+        lastViewedAt: null,
+        viewCount: 0,
+        highlights: [],
+        linkStatus: 'unknown'
+      }
+    };
+  });
+  const response = await page.evaluate(async ({ token, upsert }) => fetch('/api/library/sync', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token },
+    body: JSON.stringify({ upsert, remove: [] })
+  }), { token, upsert });
+  assert.equal(response.ok, true, 'Seed data must be accepted by the staging D1 API');
+}
+
+async function validateViewport(browser, width, height) {
+  const context = await browser.newContext({
+    viewport: { width, height },
+    screen: { width, height },
+    deviceScaleFactor: 1,
+    isMobile: true,
+    hasTouch: true,
+    locale: 'fr-FR',
+    colorScheme: 'light',
+  });
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('console', (message) => {
+    if (message.type() === 'error') errors.push(message.text());
+  });
+
+  try {
+    const response = await page.goto(baseUrl, { waitUntil: 'networkidle', timeout: 60_000 });
+    assert.equal(response?.status(), 200, 'Staging web app must load');
+    await page.getByRole('heading', { name: 'Qu’aimerais-tu retrouver plus facilement ?' }).waitFor({ timeout: 20_000 });
+    await page.getByRole('button', { name: /Apprendre & réviser/ }).tap();
+    await page.getByRole('button', { name: /Continuer/ }).tap();
+    await page.getByText('Enregistre. Ajoute ton contexte. Retrouve.').waitFor();
+    await page.getByRole('button', { name: /Entrer dans ma bibliothèque/ }).tap();
+    await page.getByRole('heading', { name: 'Bibliothèque' }).waitFor({ timeout: 20_000 });
+
+    const dimensions = await page.evaluate(() => ({
+      innerWidth: window.innerWidth,
+      documentWidth: document.documentElement.scrollWidth,
+      bodyWidth: document.body.scrollWidth,
+      viewportHeight: window.innerHeight,
+    }));
+    assert.ok(dimensions.documentWidth <= dimensions.innerWidth + 1, 'No horizontal document overflow');
+    assert.ok(dimensions.bodyWidth <= dimensions.innerWidth + 1, 'No horizontal body overflow');
+
+    await page.getByRole('button', { name: 'Ajouter' }).tap();
+    await page.getByRole('heading', { name: 'Ajouter un lien' }).waitFor();
+    await page.getByLabel('Lien *').fill('https://example.com/threadlens-mobile-' + width);
+    await page.getByLabel('Titre').fill('Validation tactile ' + width + 'px');
+    await page.getByLabel('Notes').fill('Note de validation mobile ' + width);
+    await page.getByRole('button', { name: 'Enregistrer', exact: true }).tap();
+    await page.getByText('Validation tactile ' + width + 'px').waitFor({ timeout: 15_000 });
+
+    await page.getByRole('link', { name: 'Recherche' }).tap();
+    await page.getByRole('heading', { name: 'Universal Search' }).waitFor();
+    const search = page.getByLabel('Rechercher dans ta bibliothèque');
+    await search.tap();
+    await search.fill('Note de validation mobile ' + width);
+    await page.getByText('Validation tactile ' + width + 'px').waitFor();
+
+    await page.getByRole('link', { name: 'Réglages' }).tap();
+    await page.getByRole('heading', { name: 'Ta bibliothèque, sur tes appareils' }).waitFor();
+    await page.getByText('Clé privée de bibliothèque').waitFor();
+    const credentials = await readWorkspaceCredentials(page);
+    assert.ok(credentials?.token && credentials.token.length === 64, 'A private 256-bit workspace token must exist in IndexedDB');
+    const localStorageLength = await page.evaluate(() => localStorage.length);
+    assert.equal(localStorageLength, 0, 'The app must not write data to localStorage');
+
+    await addSevenSeedItems(page, credentials.token, width);
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.getByRole('heading', { name: 'Bibliothèque' }).waitFor();
+    await page.getByText('THREADLENS PLUS · EN PRÉPARATION').waitFor({ timeout: 10_000 });
+    await page.getByRole('button', { name: /Découvrir Plus/ }).tap();
+    await page.getByText(/Rien ne sera activé ni facturé sans ton accord/).waitFor();
+    await page.getByRole('button', { name: 'Pas maintenant' }).tap();
+    await page.getByText('THREADLENS PLUS · EN PRÉPARATION').waitFor({ state: 'detached' });
+
+    const evidence = path.join(outputDir, 'threadlens-' + width + 'x' + height + '.png');
+    await page.screenshot({ path: evidence, fullPage: true });
+
+    await page.evaluate(async (token) => {
+      await fetch('/api/workspace', { method: 'DELETE', headers: { authorization: 'Bearer ' + token } });
+      const request = indexedDB.deleteDatabase('threadlens');
+      await new Promise((resolve) => {
+        request.onsuccess = resolve;
+        request.onerror = resolve;
+        request.onblocked = resolve;
+      });
+    }, credentials.token);
+
+    assert.deepEqual(errors, [], 'No uncaught page or console errors during the mobile flow: ' + errors.join(' | '));
+    console.log(JSON.stringify({ viewport: width + 'x' + height, passed: true, dimensions, localStorageLength, evidence }, null, 2));
+  } finally {
+    await context.close();
+  }
+}
+
+const browser = await chromium.launch({ headless: true });
+try {
+  await validateViewport(browser, 360, 800);
+  await validateViewport(browser, 390, 844);
+} finally {
+  await browser.close();
+}
