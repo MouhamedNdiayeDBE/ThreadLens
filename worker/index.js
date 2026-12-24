@@ -4,6 +4,7 @@ const VERSION = '0.3.0';
 const MAX_BODY_BYTES = 8_192;
 const ALLOWED_ORIGINS = new Set([
   'https://threadlens.scholasync.com',
+  'https://threadlens-staging.mn4043607.workers.dev',
   'https://localhost',
   'capacitor://localhost',
 ]);
