@@ -3,6 +3,91 @@ import assert from 'node:assert/strict';
 import { fetchHandler } from './index.js';
 import { isPublicAddress, parseHtmlMetadata } from './metadata.js';
 
+
+
+function createWorkspaceDb() {
+  const workspaces = new Map();
+  const records = new Map();
+
+  function recordKey(workspaceId, type, id) {
+    return workspaceId + ':' + type + ':' + id;
+  }
+
+  function statement(sql, params = []) {
+    return {
+      bind(...values) {
+        return statement(sql, values);
+      },
+      async first() {
+        if (sql.includes('FROM workspaces WHERE token_hash = ?')) {
+          return [...workspaces.values()].find((row) => row.token_hash === params[0]) ?? null;
+        }
+        if (sql.includes('FROM workspaces WHERE id = ?')) return workspaces.get(params[0]) ?? null;
+        return null;
+      },
+      async all() {
+        if (sql.includes('FROM library_records WHERE workspace_id = ?')) {
+          return {
+            results: [...records.values()]
+              .filter((row) => row.workspace_id === params[0])
+              .map(({ record_type, record_id, payload_json }) => ({ record_type, record_id, payload_json })),
+          };
+        }
+        return { results: [] };
+      },
+      async run() {
+        if (sql.startsWith('INSERT INTO workspaces')) {
+          const [id, token_hash, created_at, updated_at] = params;
+          workspaces.set(id, { id, token_hash, created_at, updated_at, onboarding_completed_at: null, onboarding_focus: null, paywall_dismissed_until: null, plus_interest_at: null });
+          return { success: true };
+        }
+        if (sql.startsWith('UPDATE workspaces SET ')) {
+          const setClause = sql.slice('UPDATE workspaces SET '.length, sql.lastIndexOf(' WHERE'));
+          const workspaceId = params[params.length - 1];
+          const row = workspaces.get(workspaceId);
+          if (!row) return { success: true };
+          let index = 0;
+          for (const assignment of setClause.split(', ')) {
+            const column = assignment.split(' = ')[0];
+            const value = params[index++];
+            if (column === 'onboarding_completed_at' && row.onboarding_completed_at !== null) continue;
+            row[column] = value;
+          }
+          return { success: true };
+        }
+        if (sql.startsWith('INSERT INTO library_records')) {
+          const [workspace_id, record_type, record_id, payload_json, updated_at] = params;
+          records.set(recordKey(workspace_id, record_type, record_id), { workspace_id, record_type, record_id, payload_json, updated_at });
+          return { success: true };
+        }
+        if (sql.startsWith('DELETE FROM library_records WHERE workspace_id = ? AND record_type = ? AND record_id = ?')) {
+          records.delete(recordKey(params[0], params[1], params[2]));
+          return { success: true };
+        }
+        if (sql.startsWith('DELETE FROM library_records WHERE workspace_id = ?')) {
+          for (const [key, value] of records) if (value.workspace_id === params[0]) records.delete(key);
+          return { success: true };
+        }
+        if (sql.startsWith('DELETE FROM workspaces WHERE id = ?')) {
+          workspaces.delete(params[0]);
+          return { success: true };
+        }
+        return { success: true };
+      },
+    };
+  }
+
+  return {
+    prepare(sql) { return statement(sql); },
+    async batch(statements) {
+      const results = [];
+      for (const current of statements) results.push(await current.run());
+      return results;
+    },
+    inspect: { workspaces, records },
+  };
+}
+
 function createEnv() {
   return {
     METADATA_LIMITER: { limit: async () => ({ success: true }) },
@@ -127,4 +212,74 @@ test('workspace preflight allows GET, PATCH, DELETE and the bearer header', asyn
   assert.match(response.headers.get('access-control-allow-methods') || '', /PATCH/);
   assert.match(response.headers.get('access-control-allow-methods') || '', /DELETE/);
   assert.match(response.headers.get('access-control-allow-headers') || '', /Authorization/i);
+});
+
+
+test('creates isolated anonymous workspaces, syncs records, and deletes only the selected workspace', async () => {
+  const env = createEnv();
+  env.DB = createWorkspaceDb();
+  const origin = 'https://threadlens.scholasync.com';
+  const jsonHeaders = { origin, 'content-type': 'application/json' };
+
+  const createdResponse = await fetchHandler(new Request('https://threadlens.scholasync.com/api/workspace/create', {
+    method: 'POST',
+    headers: jsonHeaders,
+    body: JSON.stringify({}),
+  }), env);
+  assert.equal(createdResponse.status, 201);
+  const created = await createdResponse.json();
+  assert.equal(created.credentials.token.length, 64);
+  assert.equal(created.profile.id, created.credentials.id);
+  assert.equal(env.DB.inspect.workspaces.get(created.credentials.id).token_hash.length, 64);
+  assert.notEqual(env.DB.inspect.workspaces.get(created.credentials.id).token_hash, created.credentials.token);
+
+  const secondResponse = await fetchHandler(new Request('https://threadlens.scholasync.com/api/workspace/create', {
+    method: 'POST',
+    headers: jsonHeaders,
+    body: JSON.stringify({}),
+  }), env);
+  const second = await secondResponse.json();
+  assert.notEqual(second.credentials.id, created.credentials.id);
+
+  const patchResponse = await fetchHandler(new Request('https://threadlens.scholasync.com/api/workspace', {
+    method: 'PATCH',
+    headers: { ...jsonHeaders, authorization: 'Bearer ' + created.credentials.token },
+    body: JSON.stringify({ onboardingFocus: 'études', onboardingCompleted: true }),
+  }), env);
+  assert.equal(patchResponse.status, 200);
+  assert.equal((await patchResponse.json()).profile.onboardingFocus, 'études');
+
+  const syncResponse = await fetchHandler(new Request('https://threadlens.scholasync.com/api/library/sync', {
+    method: 'POST',
+    headers: { ...jsonHeaders, authorization: 'Bearer ' + created.credentials.token },
+    body: JSON.stringify({
+      upsert: [{ type: 'item', id: 'saved-1', data: { id: 'saved-1', title: 'ThreadLens D1' } }],
+      remove: [],
+    }),
+  }), env);
+  assert.equal(syncResponse.status, 200);
+
+  const libraryResponse = await fetchHandler(new Request('https://threadlens.scholasync.com/api/library', {
+    headers: { origin, authorization: 'Bearer ' + created.credentials.token },
+  }), env);
+  assert.equal(libraryResponse.status, 200);
+  assert.deepEqual((await libraryResponse.json()).library.items, [{ id: 'saved-1', title: 'ThreadLens D1' }]);
+
+  const secondLibraryResponse = await fetchHandler(new Request('https://threadlens.scholasync.com/api/library', {
+    headers: { origin, authorization: 'Bearer ' + second.credentials.token },
+  }), env);
+  assert.deepEqual((await secondLibraryResponse.json()).library.items, []);
+
+  const deleted = await fetchHandler(new Request('https://threadlens.scholasync.com/api/workspace', {
+    method: 'DELETE',
+    headers: { origin, authorization: 'Bearer ' + created.credentials.token },
+  }), env);
+  assert.equal(deleted.status, 200);
+  assert.equal(env.DB.inspect.workspaces.has(created.credentials.id), false);
+  assert.equal(env.DB.inspect.records.size, 0);
+
+  const revoked = await fetchHandler(new Request('https://threadlens.scholasync.com/api/library', {
+    headers: { origin, authorization: 'Bearer ' + created.credentials.token },
+  }), env);
+  assert.equal(revoked.status, 401);
 });
