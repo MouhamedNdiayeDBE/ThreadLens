@@ -8,7 +8,7 @@ import { verifyGooglePlaySubscription } from '../services/workspace';
 
 export function SubscriptionPlans() {
   const { items, collections, billing, refreshBillingStatus } = useLibrary();
-  const [prices, setPrices] = useState<Record<string, string>>({});
+  const [storeProducts, setStoreProducts] = useState<Record<string, { priceString: string; basePlanId: string; offerToken?: string }>>({});
   const [storeReady, setStoreReady] = useState(false);
   const [storeMessage, setStoreMessage] = useState('');
   const [busy, setBusy] = useState(false);
@@ -32,12 +32,27 @@ export function SubscriptionPlans() {
         productIdentifiers: SUBSCRIPTION_PLANS.map((plan) => plan.productId),
         productType: PURCHASE_TYPE.SUBS,
       });
-      const next: Record<string, string> = {};
+      const next: Record<string, { priceString: string; basePlanId: string; offerToken?: string }> = {};
       for (const product of result.products) {
-        const record = product as unknown as { planIdentifier?: string; priceString?: string };
-        if (record.planIdentifier && record.priceString) next[record.planIdentifier] = record.priceString;
+        const record = product as unknown as {
+          planIdentifier?: string;
+          identifier?: string;
+          priceString?: string;
+          offerToken?: string;
+        };
+        if (!record.planIdentifier || !record.identifier || !record.priceString) continue;
+        const matchingPlan = SUBSCRIPTION_PLANS.find((plan) =>
+          plan.productId === record.planIdentifier && plan.basePlanId === record.identifier,
+        );
+        if (matchingPlan && !next[record.planIdentifier]) {
+          next[record.planIdentifier] = {
+            priceString: record.priceString,
+            basePlanId: record.identifier,
+            ...(record.offerToken ? { offerToken: record.offerToken } : {}),
+          };
+        }
       }
-      setPrices(next);
+      setStoreProducts(next);
       setStoreReady(SUBSCRIPTION_PLANS.every((plan) => Boolean(next[plan.productId])));
       setStoreMessage(result.products.length === 0
         ? 'Les abonnements ne sont pas encore publiés ou disponibles dans Google Play.'
@@ -105,24 +120,31 @@ export function SubscriptionPlans() {
       const plan = SUBSCRIPTION_PLANS.find((entry) => entry.productId === productId);
       if (!plan) throw new Error('Formule inconnue.');
       if (!billing.billingAvailable) throw new Error('La validation Google Play n’est pas encore configurée côté serveur.');
+      const credentials = await db.getWorkspaceCredentials();
+      if (!credentials) throw new Error('Clé de bibliothèque introuvable sur cet appareil.');
+      const selectedOffer = storeProducts[plan.productId];
+      if (!selectedOffer || selectedOffer.basePlanId !== plan.basePlanId) {
+        throw new Error('Cette offre Google Play n’est plus disponible. Actualise les formules puis réessaie.');
+      }
       const { NativePurchases, PURCHASE_TYPE } = await import('@capgo/native-purchases');
       const result = await NativePurchases.purchaseProduct({
         productIdentifier: plan.productId,
-        planIdentifier: plan.basePlanId,
+        planIdentifier: selectedOffer.basePlanId,
+        ...(selectedOffer.offerToken ? { offerToken: selectedOffer.offerToken } : {}),
         productType: PURCHASE_TYPE.SUBS,
+        appAccountToken: credentials.id,
         quantity: 1,
         autoAcknowledgePurchases: false,
       });
-      const record = result as unknown as { purchaseToken?: string };
-      if (!record.purchaseToken) throw new Error('Google Play n’a pas fourni de jeton d’achat vérifiable.');
-      await verifyTransaction(plan.productId, record.purchaseToken);
+      if (!result.purchaseToken) throw new Error('Google Play n’a pas fourni de jeton d’achat vérifiable.');
+      await verifyTransaction(plan.productId, result.purchaseToken);
       setMessage('ThreadLens ' + plan.name + ' est activé pour cet espace.');
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'L’achat n’a pas pu être finalisé.');
     } finally {
       setBusy(false);
     }
-  }, [billing.billingAvailable, verifyTransaction]);
+  }, [billing.billingAvailable, storeProducts, verifyTransaction]);
 
   const activeUntil = useMemo(() => billing.expiresAt
     ? new Date(billing.expiresAt).toLocaleDateString('fr-FR')
@@ -171,7 +193,8 @@ export function SubscriptionPlans() {
         {SUBSCRIPTION_PLANS.map((plan) => {
           const selected = currentPlan === plan.id;
           const targetLimits = PLAN_LIMITS[plan.id];
-          const canBuy = isAndroid && billing.billingAvailable && storeReady && Boolean(prices[plan.productId]) && !busy;
+          const storeProduct = storeProducts[plan.productId];
+          const canBuy = isAndroid && billing.billingAvailable && storeReady && Boolean(storeProduct?.priceString) && !busy;
           return (
             <article key={plan.id} className={'subscription-plan' + (plan.highlighted ? ' subscription-plan-highlighted' : '')}>
               <div className="subscription-plan-heading">
@@ -179,7 +202,7 @@ export function SubscriptionPlans() {
                 {plan.highlighted && <span className="subscription-plan-badge">Grande bibliothèque</span>}
               </div>
               <p className="subscription-plan-price">
-                <strong>{prices[plan.productId] ?? plan.priceLabel}</strong>
+                <strong>{storeProduct?.priceString ?? plan.priceLabel}</strong>
                 <span>/ mois</span>
               </p>
               <p className="subscription-plan-audience">{plan.audience}</p>
