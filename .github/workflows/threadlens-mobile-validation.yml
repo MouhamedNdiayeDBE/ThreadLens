@@ -47,8 +47,8 @@ jobs:
         env:
           VITE_METADATA_API_BASE_URL: https://threadlens-staging.mn4043607.workers.dev
         run: npm run build
-      - name: Apply the isolated staging D1 migrations
-        run: npx --yes wrangler@4 d1 migrations apply threadlens-staging --env staging --remote --config wrangler.toml
+      # The staging D1 migration is provisioned separately with the Cloudflare D1 connection.
+      # The GitHub deploy token intentionally has Worker deploy access only.
       - name: Deploy staging Worker only
         run: npx --yes wrangler@4 deploy --env staging --config wrangler.toml
       - name: Verify staging health and API
