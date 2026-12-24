@@ -43,8 +43,8 @@ jobs:
         env:
           VITE_METADATA_API_BASE_URL: https://threadlens-staging.mn4043607.workers.dev
         run: npm run build
-      - name: Confirm the isolated staging schema exists
-        run: echo "threadlens-staging D1 schema is provisioned separately; production D1 is not touched."
+      - name: Apply the isolated staging D1 migrations
+        run: npx --yes wrangler@4 d1 migrations apply threadlens-staging --env staging --remote --config wrangler.toml
       - name: Deploy staging Worker only
         run: npx --yes wrangler@4 deploy --env staging --config wrangler.toml
       - name: Verify staging health and API
