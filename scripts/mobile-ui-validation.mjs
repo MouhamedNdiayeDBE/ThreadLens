@@ -135,7 +135,17 @@ async function validateViewport(browser, width, height) {
     await page.reload({ waitUntil: 'networkidle' });
     await page.getByRole('heading', { name: 'Bibliothèque' }).waitFor();
     await page.getByText('THREADLENS PLUS · EN PRÉPARATION').waitFor({ timeout: 10_000 });
-    await page.getByRole('button', { name: /Découvrir Plus/ }).tap();
+    const paywallButton = page.getByRole('button', { name: /Découvrir Plus/ });
+    const paywallGeometry = await page.evaluate(() => {
+      const button = [...document.querySelectorAll('.soft-paywall button')].find((node) => node.textContent?.includes('Découvrir Plus'));
+      const nav = document.querySelector('.mobile-bottom-nav');
+      if (!button || !nav) return null;
+      const buttonRect = button.getBoundingClientRect();
+      const navRect = nav.getBoundingClientRect();
+      return { buttonBottom: buttonRect.bottom, navTop: navRect.top, fullyAboveNavigation: buttonRect.bottom <= navRect.top };
+    });
+    assert.ok(paywallGeometry?.fullyAboveNavigation, 'The Plus action must remain above the fixed bottom navigation: ' + JSON.stringify(paywallGeometry));
+    await paywallButton.tap();
     await page.getByText(/Rien ne sera activé ni facturé sans ton accord/).waitFor();
     await page.getByRole('button', { name: 'Pas maintenant' }).tap();
     await page.getByText('THREADLENS PLUS · EN PRÉPARATION').waitFor({ state: 'detached' });
