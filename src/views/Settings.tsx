@@ -100,7 +100,7 @@ export function Settings() {
       <section aria-labelledby="privacy">
         <h2 id="privacy">Confidentialité</h2>
         <p>
-          Les contenus enregistrés, notes, tags, collections et relations restent dans le stockage local de cet appareil. Aucun compte n’est requis. Dès qu’une URL valide est saisie dans le formulaire d’ajout ou de modification, l’application tente automatiquement une extraction après un court délai. L’URL complète et le nom de la plateforme sont envoyés au serveur ThreadLens par HTTPS. Le serveur consulte la page publique ou un endpoint oEmbed public, puis renvoie les métadonnées. Les notes et le contenu de la bibliothèque ne sont pas transmis. Évite les URL contenant des jetons d’accès, codes privés ou identifiants de session : les paramètres du lien sont transmis au serveur.
+          Ta bibliothèque (liens, notes, tags, collections, relations, passages, préférences et historique) est sauvegardée dans la base ThreadLens. Une copie IndexedDB sur cet appareil sert de cache et garde les changements hors connexion en attente de synchronisation. Aucun compte e-mail n’est requis : une clé privée donne accès à cet espace et se gère plus bas. Lorsqu’une URL valide est saisie, l’URL complète et le nom de la plateforme sont aussi envoyés par HTTPS au serveur pour récupérer les métadonnées publiques. Évite les URL contenant des jetons d’accès, codes privés ou identifiants de session.
         </p>
         <label className="checkbox">
           <input type="checkbox" checked={settings.saveSearchHistory} onChange={(e) => updateSettings({ saveSearchHistory: e.target.checked })} />
@@ -111,7 +111,7 @@ export function Settings() {
           Effacer l’historique de recherche ({history.length})
         </button>
         <p className="muted small">
-          Stockage persistant :{' '}
+          Cache local persistant :{' '}
           {storage.persisted === null ? 'inconnu' : storage.persisted ? 'accordé par le navigateur' : 'non accordé (le navigateur pourrait libérer de l’espace en cas de manque de place)'}
           {storage.usage !== null && ` · espace utilisé par ce site : ${(storage.usage / 1024).toFixed(0)} Ko`}
         </p>
@@ -120,7 +120,7 @@ export function Settings() {
       <section aria-labelledby="data">
         <h2 id="data">Tes données</h2>
         <p>
-          {items.length} contenu(s), {collections.length} collection(s). Exporte une copie de sauvegarde avant de changer d’appareil ou de navigateur.
+          {items.length} contenu(s), {collections.length} collection(s). Tu peux retrouver ton espace sur un autre appareil avec la clé privée affichée dans la section « Ta bibliothèque, sur tes appareils ».
         </p>
         <div className="row-buttons">
           <button type="button" className="button primary" onClick={() => void onExportJson()}>
@@ -165,10 +165,10 @@ export function Settings() {
 
       <section aria-labelledby="danger" className="danger-zone">
         <h2 id="danger">Supprimer mes données</h2>
-        <p>Efface définitivement tous tes contenus, collections, relations et l’historique de recherche de cet appareil. Pense à exporter avant.</p>
+        <p>Supprime définitivement la bibliothèque, ses notes, collections, relations, préférences et l’historique sur le serveur et sur cet appareil. L’espace sera ensuite recréé vide avec une nouvelle clé. Exporte d’abord une copie si tu souhaites conserver tes données.</p>
         {deleted && (
           <p className="success" role="status">
-            Toutes tes données ont été supprimées.
+            La bibliothèque distante et la copie locale ont été supprimées. Un nouvel espace vide est prêt.
           </p>
         )}
         {!confirming ? (
