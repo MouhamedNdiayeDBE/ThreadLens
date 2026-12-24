@@ -15,6 +15,17 @@ import {
 import { applyEdit, buildItem, findDuplicate, newId, type ItemInput } from './services/items';
 import { buildExport, type ParsedBackup } from './storage/backup';
 import * as db from './storage/db';
+import {
+  createWorkspace,
+  hasLibraryData,
+  loadCloudLibrary,
+  loadWorkspaceProfile,
+  replaceCloudLibrary,
+  updateWorkspaceProfile,
+  type CloudLibrary,
+  type WorkspaceCredentials,
+  type WorkspaceProfile,
+} from './services/workspace';
 
 interface State {
   ready: boolean;
@@ -24,6 +35,10 @@ interface State {
   settings: Settings;
   history: SearchHistoryEntry[];
   storageError: string | null;
+  onboardingCompletedAt: number | null;
+  onboardingFocus: string | null;
+  paywallDismissedUntil: number | null;
+  plusInterestAt: number | null;
 }
 
 export interface ImportSummary {
@@ -51,11 +66,38 @@ export interface Library extends State {
   exportData(): LibraryExport;
   importBackup(backup: ParsedBackup): Promise<ImportSummary>;
   deleteAllData(): Promise<void>;
+  completeOnboarding(focus: string): Promise<void>;
+  dismissPaywall(): Promise<void>;
+  expressPlusInterest(): Promise<void>;
 }
 
 const MAX_HISTORY = 20;
 
 const LibraryContext = createContext<Library | null>(null);
+
+function profileFields(profile: WorkspaceProfile | null) {
+  return {
+    onboardingCompletedAt: profile?.onboardingCompletedAt ?? null,
+    onboardingFocus: profile?.onboardingFocus ?? null,
+    paywallDismissedUntil: profile?.paywallDismissedUntil ?? null,
+    plusInterestAt: profile?.plusInterestAt ?? null,
+  };
+}
+
+function asCloudLibrary(data: {
+  items: SavedItem[];
+  collections: Collection[];
+  relations: Relation[];
+  settings: Settings;
+  history: SearchHistoryEntry[];
+}): CloudLibrary {
+  return { items: data.items, collections: data.collections, relations: data.relations, settings: data.settings, history: data.history };
+}
+
+function hasLocalLibraryData(data: CloudLibrary): boolean {
+  return data.items.length > 0 || data.collections.length > 0 || data.relations.length > 0 ||
+    data.history.length > 0 || JSON.stringify(data.settings) !== JSON.stringify(DEFAULT_SETTINGS);
+}
 
 export function useLibrary(): Library {
   const ctx = useContext(LibraryContext);
@@ -72,8 +114,14 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     settings: DEFAULT_SETTINGS,
     history: [],
     storageError: null,
+    onboardingCompletedAt: null,
+    onboardingFocus: null,
+    paywallDismissedUntil: null,
+    plusInterestAt: null,
   });
   const ref = useRef(state);
+  const credentialsRef = useRef<WorkspaceCredentials | null>(null);
+  const syncQueueRef = useRef<Promise<void>>(Promise.resolve());
 
   const commit = useCallback((next: State) => {
     ref.current = next;
@@ -85,14 +133,32 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     [commit],
   );
 
-  /** Lance une écriture sur le disque ; en cas d'échec, l'indique sans casser l'interface. */
+  /** Met d'abord à jour le cache local, puis synchronise une photo cohérente vers D1. */
   const persist = useCallback(
     async (write: () => Promise<void>) => {
+      let localError: string | null = null;
       try {
         await write();
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Erreur inconnue';
-        update({ storageError: `Impossible d'enregistrer sur cet appareil : ${message}` });
+        localError = error instanceof Error ? error.message : 'Erreur inconnue';
+      }
+      const credentials = credentialsRef.current;
+      let cloudError: string | null = null;
+      if (credentials) {
+        const snapshot = asCloudLibrary(ref.current);
+        syncQueueRef.current = syncQueueRef.current.catch(() => undefined).then(() => replaceCloudLibrary(credentials, snapshot));
+        try {
+          await syncQueueRef.current;
+        } catch (error) {
+          cloudError = error instanceof Error ? error.message : 'Erreur de synchronisation inconnue';
+        }
+      }
+      if (cloudError) {
+        update({ storageError: 'Copie locale conservée, mais la synchronisation cloud est en attente : ' + cloudError });
+      } else if (localError) {
+        update({ storageError: 'La bibliothèque cloud est à jour, mais le cache local a échoué : ' + localError });
+      } else if (credentials) {
+        update({ storageError: null });
       }
     },
     [update],
@@ -100,21 +166,73 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let cancelled = false;
-    db.loadAll().then(
-      (stored) => {
-        if (!cancelled) commit({ ...ref.current, ...stored, ready: true });
-      },
-      (error) => {
+    void (async () => {
+      let local = {
+        items: [] as SavedItem[],
+        collections: [] as Collection[],
+        relations: [] as Relation[],
+        settings: DEFAULT_SETTINGS,
+        history: [] as SearchHistoryEntry[],
+      };
+      let localProfile: WorkspaceProfile | null = null;
+      try {
+        local = await db.loadAll();
+        localProfile = await db.getWorkspaceProfile();
+      } catch (error) {
+        if (!cancelled) {
+          const message = error instanceof Error ? error.message : 'Erreur inconnue';
+          commit({ ...ref.current, ready: true, storageError: 'Le cache local est indisponible : ' + message });
+        }
+        return;
+      }
+
+      try {
+        let credentials = await db.getWorkspaceCredentials();
+        let profile = localProfile;
+        if (!credentials) {
+          const created = await createWorkspace();
+          credentials = created.credentials;
+          profile = created.profile;
+          await db.saveWorkspaceCredentials(credentials);
+          await db.saveWorkspaceProfile(profile);
+        }
+        credentialsRef.current = credentials;
+
+        profile = await loadWorkspaceProfile(credentials);
+        const remote = await loadCloudLibrary(credentials);
+        const localLibrary = asCloudLibrary(local);
+
+        // Import automatique de l'ancienne base locale lors de la première connexion.
+        let activeLibrary = remote;
+        if (!hasLibraryData(remote) && hasLocalLibraryData(localLibrary)) {
+          await replaceCloudLibrary(credentials, localLibrary);
+          activeLibrary = localLibrary;
+        }
+        await db.replaceAll(activeLibrary);
+        await db.saveWorkspaceProfile(profile);
+
+        if (!cancelled) {
+          commit({
+            ...ref.current,
+            ...activeLibrary,
+            ...profileFields(profile),
+            ready: true,
+            storageError: null,
+          });
+        }
+      } catch (error) {
         if (cancelled) return;
+        if (localProfile) await db.saveWorkspaceProfile(localProfile).catch(() => undefined);
         const message = error instanceof Error ? error.message : 'Erreur inconnue';
         commit({
           ...ref.current,
+          ...local,
+          ...profileFields(localProfile),
           ready: true,
-          storageError: `Le stockage local est indisponible (${message}). Tes données ne seront pas conservées après la fermeture de cette page.`,
+          storageError: 'Mode hors connexion : la copie locale reste accessible. La synchronisation cloud reprendra lors d’une prochaine connexion ou modification. ' + message,
         });
-      },
-    );
-    // Demande au navigateur de ne pas effacer les données automatiquement (sans effet visible si refusé).
+      }
+    })();
     void navigator.storage?.persist?.().catch(() => undefined);
     return () => {
       cancelled = true;
@@ -303,6 +421,63 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       async deleteAllData() {
         update({ items: [], collections: [], relations: [], history: [], settings: DEFAULT_SETTINGS });
         await persist(() => db.clearAll());
+      },
+
+      async completeOnboarding(focus) {
+        const now = Date.now();
+        const credentials = credentialsRef.current;
+        const existing = await db.getWorkspaceProfile().catch(() => null);
+        const localProfile: WorkspaceProfile = {
+          id: credentials?.id ?? existing?.id ?? 'local',
+          createdAt: existing?.createdAt ?? now,
+          onboardingCompletedAt: now,
+          onboardingFocus: focus,
+          paywallDismissedUntil: ref.current.paywallDismissedUntil,
+          plusInterestAt: ref.current.plusInterestAt,
+        };
+        update({ ...profileFields(localProfile), storageError: null });
+        await db.saveWorkspaceProfile(localProfile);
+        if (!credentials) return;
+        try {
+          const profile = await updateWorkspaceProfile(credentials, { onboardingFocus: focus, onboardingCompleted: true });
+          await db.saveWorkspaceProfile(profile);
+          update({ ...profileFields(profile), storageError: null });
+        } catch (error) {
+          const message = error instanceof Error ? error.message : 'Erreur inconnue';
+          update({ storageError: 'Le démarrage est gardé sur cet appareil ; la synchronisation du profil reprendra plus tard. ' + message });
+        }
+      },
+
+      async dismissPaywall() {
+        const until = Date.now() + 30 * 24 * 60 * 60 * 1000;
+        update({ paywallDismissedUntil: until });
+        const existing = await db.getWorkspaceProfile().catch(() => null);
+        if (existing) await db.saveWorkspaceProfile({ ...existing, paywallDismissedUntil: until });
+        const credentials = credentialsRef.current;
+        if (!credentials) return;
+        try {
+          const profile = await updateWorkspaceProfile(credentials, { paywallDismissedUntil: until });
+          await db.saveWorkspaceProfile(profile);
+          update({ ...profileFields(profile), storageError: null });
+        } catch {
+          // Le choix local reste mémorisé si le réseau est indisponible.
+        }
+      },
+
+      async expressPlusInterest() {
+        const at = Date.now();
+        update({ plusInterestAt: at });
+        const existing = await db.getWorkspaceProfile().catch(() => null);
+        if (existing) await db.saveWorkspaceProfile({ ...existing, plusInterestAt: at });
+        const credentials = credentialsRef.current;
+        if (!credentials) return;
+        try {
+          const profile = await updateWorkspaceProfile(credentials, { plusInterest: true });
+          await db.saveWorkspaceProfile(profile);
+          update({ ...profileFields(profile), storageError: null });
+        } catch {
+          // L'intérêt reste enregistré localement, sans paiement ni abonnement simulé.
+        }
       },
     };
     // `ref.current` est relu à chaque appel : seules les fonctions stables comptent ici.
