@@ -72,6 +72,7 @@ async function validateViewport(browser, width, height) {
   });
   const page = await context.newPage();
   const errors = [];
+  let credentials = null;
   page.on('pageerror', (error) => errors.push(error.message));
   page.on('console', (message) => {
     if (message.type() === 'error') errors.push(message.text());
@@ -114,7 +115,7 @@ async function validateViewport(browser, width, height) {
     await page.getByRole('link', { name: 'Réglages' }).tap();
     await page.getByRole('heading', { name: 'Ta bibliothèque, sur tes appareils' }).waitFor();
     await page.getByText('Clé privée de bibliothèque').waitFor();
-    const credentials = await readWorkspaceCredentials(page);
+    credentials = await readWorkspaceCredentials(page);
     assert.ok(credentials?.token && credentials.token.length === 64, 'A private 256-bit workspace token must exist in IndexedDB');
     const localStorageLength = await page.evaluate(() => localStorage.length);
     assert.equal(localStorageLength, 0, 'The app must not write data to localStorage');
@@ -144,6 +145,15 @@ async function validateViewport(browser, width, height) {
     assert.deepEqual(errors, [], 'No uncaught page or console errors during the mobile flow: ' + errors.join(' | '));
     console.log(JSON.stringify({ viewport: width + 'x' + height, passed: true, dimensions, localStorageLength, evidence }, null, 2));
   } finally {
+    if (credentials?.token) {
+      await page.evaluate(async (token) => {
+        try {
+          await fetch('/api/workspace', { method: 'DELETE', headers: { authorization: 'Bearer ' + token } });
+        } catch {
+          // The staging database is disposable; keep the UI failure as the primary result.
+        }
+      }, credentials.token).catch(() => undefined);
+    }
     await context.close();
   }
 }
