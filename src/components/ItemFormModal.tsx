@@ -57,7 +57,7 @@ export function ItemFormModal({ item, initialUrl = '', onClose, onSaved }: ItemF
 
   const check = useMemo(() => parseUserUrl(url), [url]);
   const derived = useMemo(() => (check.ok ? deriveMetadata(check.url) : null), [check]);
-  const duplicate = useMemo(() => (check.ok ? findDuplicate(items, check.url, item?.id) : undefined), [check, items, item?.id]);
+  const duplicate = useMemo(() => (!saving && check.ok ? findDuplicate(items, check.url, item?.id) : undefined), [check, items, item?.id, saving]);
   const knownTags = useMemo(() => allTags(items), [items]);
 
   const timestampErrors = highlights.map((h) => (h.timestamp && parseTimestamp(h.timestamp) === null ? 'Format attendu : 12:30 ou 1:02:03' : ''));
