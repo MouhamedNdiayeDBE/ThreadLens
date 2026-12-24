@@ -294,11 +294,11 @@ function billingSummary(env, subscription) {
   };
 }
 
-async function base64Url(value) {
+function base64Url(value) {
   const bytes = typeof value === 'string' ? new TextEncoder().encode(value) : value;
   let binary = '';
   for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary).replace(/=/g, '').replace(/\\+/g, '-').replace(/\\//g, '_');
+  return btoa(binary).replaceAll('=', '').replaceAll('+', '-').replaceAll('/', '_');
 }
 
 async function getGooglePlayAccessToken(env) {
@@ -312,8 +312,11 @@ async function getGooglePlayAccessToken(env) {
     throw Object.assign(new Error('La configuration du compte de service Google Play est incomplète.'), { statusCode: 503 });
   }
 
-  const pem = String(account.private_key).replace(/\\n/g, '\n');
-  const der = Uint8Array.from(atob(pem.replace(/-----BEGIN PRIVATE KEY-----|-----END PRIVATE KEY-----|\\s/g, '')), (char) => char.charCodeAt(0));
+  const privateKey = String(account.private_key)
+    .replace('-----BEGIN PRIVATE KEY-----', '')
+    .replace('-----END PRIVATE KEY-----', '')
+    .replace(/\\s/g, '');
+  const der = Uint8Array.from(atob(privateKey), (char) => char.charCodeAt(0));
   const key = await crypto.subtle.importKey(
     'pkcs8',
     der,
@@ -555,18 +558,27 @@ async function handleWorkspaceApi(request, env, origin, pathname) {
       const isFirstLocalMigration = workspace.library_migrated_at == null && existingQuotaRows.length === 0;
       const subscription = await getStoredSubscription(env, workspace.id);
       const currentBilling = billingSummary(env, subscription);
-      if (!isFirstLocalMigration) {
-        const projected = records.map((record) => ({ type: record.type, id: record.id }));
-        const quota = await checkProjectedQuota(
-          env,
-          workspace.id,
-          projected,
-          existingQuotaRows.map((row) => ({ type: row.record_type, id: row.record_id })),
-          PLAN_LIMITS[currentBilling.plan],
-        );
-        if (!quota.allowed) {
-          return jsonResponse({ error: quota.error, code: 'QUOTA_EXCEEDED', plan: currentBilling.plan, limits: quota.limits, usage: quota.after }, 409, origin);
-        }
+      const currentUsage = {
+        items: existingQuotaRows.filter((row) => row.record_type === 'item').length,
+        collections: existingQuotaRows.filter((row) => row.record_type === 'collection').length,
+      };
+      const incomingUsage = {
+        items: records.filter((record) => record.type === 'item').length,
+        collections: records.filter((record) => record.type === 'collection').length,
+      };
+      const activeLimits = PLAN_LIMITS[currentBilling.plan];
+      const overItemQuota = incomingUsage.items > activeLimits.items && incomingUsage.items > currentUsage.items;
+      const overCollectionQuota = incomingUsage.collections > activeLimits.collections && incomingUsage.collections > currentUsage.collections;
+      if (!isFirstLocalMigration && (overItemQuota || overCollectionQuota)) {
+        return jsonResponse({
+          error: overItemQuota
+            ? 'Limite de contenus atteinte pour cette formule. Supprime un ancien contenu ou passe à une formule supérieure.'
+            : 'Limite de collections atteinte pour cette formule. Supprime une collection ou passe à une formule supérieure.',
+          code: 'QUOTA_EXCEEDED',
+          plan: currentBilling.plan,
+          limits: activeLimits,
+          usage: incomingUsage,
+        }, 409, origin);
       }
       const statements = [
         env.DB.prepare('DELETE FROM library_records WHERE workspace_id = ?').bind(workspace.id),
