@@ -4,9 +4,6 @@ on:
   push:
     branches:
       - feat/threadlens-d1-mobile-onboarding
-  pull_request:
-    branches:
-      - main
   workflow_dispatch:
 
 permissions:
