@@ -207,9 +207,30 @@ export function clearAll(): Promise<void> {
     tx.objectStore(RELATIONS).clear();
     tx.objectStore(META).delete('settings');
     tx.objectStore(META).delete('searchHistory');
+    tx.objectStore(META).delete('syncQueue');
   });
 }
 
+
+
+export type SyncRecordType = 'item' | 'collection' | 'relation' | 'settings' | 'history';
+export interface StoredSyncQueue {
+  upsert: Array<{ type: SyncRecordType; id: string; data: unknown }>;
+  remove: Array<{ type: SyncRecordType; id: string }>;
+}
+
+export async function getSyncQueue(): Promise<StoredSyncQueue> {
+  const stored = await transaction([META], 'readonly', (tx) =>
+    wrap(tx.objectStore(META).get('syncQueue') as IDBRequest<StoredSyncQueue | undefined>),
+  );
+  return stored ?? { upsert: [], remove: [] };
+}
+
+export function saveSyncQueue(queue: StoredSyncQueue): Promise<void> {
+  return transaction([META], 'readwrite', (tx) => {
+    tx.objectStore(META).put(queue, 'syncQueue');
+  });
+}
 
 export interface WorkspaceCredentials {
   id: string;
