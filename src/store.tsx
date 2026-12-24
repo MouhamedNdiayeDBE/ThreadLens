@@ -304,11 +304,23 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
           credentials = created.credentials;
           credentialsRef.current = credentials;
           await db.saveWorkspaceCredentials(credentials);
-          await db.saveWorkspaceProfile(created.profile);
           await replaceCloudLibrary(credentials, asCloudLibrary(ref.current));
           pendingSyncRef.current = { upsert: [], remove: [] };
           await db.saveSyncQueue(pendingSyncRef.current);
-          update({ ...profileFields(created.profile), storageError: null });
+
+          // Preserve locally completed onboarding and Plus preferences after an offline first run.
+          const localProfile = await db.getWorkspaceProfile();
+          let profile = created.profile;
+          if (localProfile) {
+            profile = await updateWorkspaceProfile(credentials, {
+              ...(localProfile.onboardingFocus ? { onboardingFocus: localProfile.onboardingFocus } : {}),
+              ...(localProfile.onboardingCompletedAt ? { onboardingCompleted: true } : {}),
+              ...(localProfile.paywallDismissedUntil ? { paywallDismissedUntil: localProfile.paywallDismissedUntil } : {}),
+              ...(localProfile.plusInterestAt ? { plusInterest: true } : {}),
+            });
+          }
+          await db.saveWorkspaceProfile(profile);
+          update({ ...profileFields(profile), storageError: null });
         } else {
           await flushPending(credentials);
           update({ storageError: null });
