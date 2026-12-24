@@ -434,5 +434,10 @@ test('returns free billing by default and rejects Play verification without serv
     body: JSON.stringify({ productId: 'threadlens_plus', purchaseToken: 'valid-looking-token-123' }),
   }), env);
   assert.equal(verification.status, 503);
-  assert.match((await verification.json()).error, /pas configurée/i);
+  const rejected = await verification.json();
+  assert.equal(rejected.error, 'Service temporairement indisponible.');
+  const stillFree = await fetchHandler(new Request(origin + '/api/billing/status', {
+    headers: { origin, authorization: authHeaders.authorization },
+  }), env);
+  assert.equal((await stillFree.json()).billing.plan, 'free');
 });
