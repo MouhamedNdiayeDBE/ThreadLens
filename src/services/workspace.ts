@@ -119,3 +119,7 @@ export function recordsForLibrary(library: CloudLibrary): CloudRecord[] {
     { type: 'history', id: 'history', data: library.history },
   ];
 }
+
+export async function deleteCloudWorkspace(credentials: WorkspaceCredentials): Promise<void> {
+  await request('/api/workspace', { method: 'DELETE', credentials });
+}
