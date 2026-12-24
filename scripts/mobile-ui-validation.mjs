@@ -87,6 +87,9 @@ async function validateViewport(browser, width, height) {
     await page.getByText('Enregistre. Ajoute ton contexte. Retrouve.').waitFor();
     await page.getByRole('button', { name: /Entrer dans ma bibliothèque/ }).tap();
     await page.getByRole('heading', { name: 'Bibliothèque' }).waitFor({ timeout: 20_000 });
+    credentials = await readWorkspaceCredentials(page);
+    assert.ok(credentials?.token && credentials.token.length === 64, 'A private 256-bit workspace token must exist in IndexedDB');
+    await page.screenshot({ path: path.join(outputDir, 'threadlens-' + width + 'x' + height + '-library.png'), fullPage: true });
 
     const dimensions = await page.evaluate(() => ({
       innerWidth: window.innerWidth,
@@ -97,7 +100,7 @@ async function validateViewport(browser, width, height) {
     assert.ok(dimensions.documentWidth <= dimensions.innerWidth + 1, 'No horizontal document overflow');
     assert.ok(dimensions.bodyWidth <= dimensions.innerWidth + 1, 'No horizontal body overflow');
 
-    await page.getByRole('button', { name: 'Ajouter' }).tap();
+    await page.getByRole('button', { name: 'Enregistrer un lien' }).tap();
     await page.getByRole('heading', { name: 'Ajouter un lien' }).waitFor();
     await page.getByLabel('Lien *').fill('https://example.com/threadlens-mobile-' + width);
     await page.getByLabel('Titre').fill('Validation tactile ' + width + 'px');
@@ -145,6 +148,7 @@ async function validateViewport(browser, width, height) {
     assert.deepEqual(errors, [], 'No uncaught page or console errors during the mobile flow: ' + errors.join(' | '));
     console.log(JSON.stringify({ viewport: width + 'x' + height, passed: true, dimensions, localStorageLength, evidence }, null, 2));
   } finally {
+    await page.screenshot({ path: path.join(outputDir, 'threadlens-' + width + 'x' + height + '-diagnostic.png'), fullPage: true }).catch(() => undefined);
     if (credentials?.token) {
       await page.evaluate(async (token) => {
         try {
