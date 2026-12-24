@@ -22,6 +22,12 @@ namespace_id = "2612182602"
 limit = 30
 period = 60
 
+[[d1_databases]]
+binding = "DB"
+database_name = "threadlens-prod"
+database_id = "59644570-a332-4a5b-88ba-6cb0219e7840"
+migrations_dir = "migrations"
+
 [observability]
 enabled = true
 head_sampling_rate = 1
