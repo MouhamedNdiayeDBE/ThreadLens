@@ -45,7 +45,7 @@ test('parses Open Graph and title metadata without executing page markup', () =>
 test('serves a non-cacheable health endpoint', async () => {
   const response = await fetchHandler(new Request('https://threadlens.scholasync.com/healthz'), createEnv());
   assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { status: 'ok', service: 'threadlens', version: '0.2.6' });
+  assert.deepEqual(await response.json(), { status: 'ok', service: 'threadlens', version: '0.3.0' });
   assert.equal(response.headers.get('cache-control'), 'no-store, max-age=0');
   assert.equal(response.headers.get('strict-transport-security'), 'max-age=15552000; includeSubDomains');
 });
@@ -108,4 +108,23 @@ test('does not expose unknown API routes or accept non-GET asset methods', async
   const put = await fetchHandler(new Request('https://threadlens.scholasync.com/', { method: 'PUT' }), env);
   assert.equal(api.status, 404);
   assert.equal(put.status, 405);
+});
+
+
+test('workspace routes require the D1 binding', async () => {
+  const response = await fetchHandler(new Request('https://threadlens.scholasync.com/api/library'), createEnv());
+  assert.equal(response.status, 503);
+  assert.match((await response.json()).error, /base de données/i);
+});
+
+test('workspace preflight allows GET, PATCH, DELETE and the bearer header', async () => {
+  const response = await fetchHandler(new Request('https://threadlens.scholasync.com/api/workspace', {
+    method: 'OPTIONS',
+    headers: { origin: 'capacitor://localhost' },
+  }), createEnv());
+  assert.equal(response.status, 204);
+  assert.match(response.headers.get('access-control-allow-methods') || '', /GET/);
+  assert.match(response.headers.get('access-control-allow-methods') || '', /PATCH/);
+  assert.match(response.headers.get('access-control-allow-methods') || '', /DELETE/);
+  assert.match(response.headers.get('access-control-allow-headers') || '', /Authorization/i);
 });
