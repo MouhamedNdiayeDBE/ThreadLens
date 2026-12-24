@@ -199,7 +199,7 @@ export function addMany(data: { items: SavedItem[]; collections: Collection[]; r
   });
 }
 
-/** Efface la bibliothèque locale tout en gardant la clé de synchronisation du workspace. */
+/** Efface la bibliothèque locale, la file de synchronisation et la clé du workspace. */
 export function clearAll(): Promise<void> {
   return transaction([ITEMS, COLLECTIONS, RELATIONS, META], 'readwrite', (tx) => {
     tx.objectStore(ITEMS).clear();
