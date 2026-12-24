@@ -358,7 +358,7 @@ async function getGooglePlayAccessToken(env) {
   const privateKey = String(account.private_key)
     .replace('-----BEGIN PRIVATE KEY-----', '')
     .replace('-----END PRIVATE KEY-----', '')
-    .replace(/\\s/g, '');
+    .replace(/\s/g, '');
   const der = Uint8Array.from(atob(privateKey), (char) => char.charCodeAt(0));
   const key = await crypto.subtle.importKey(
     'pkcs8',
