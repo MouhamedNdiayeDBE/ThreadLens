@@ -187,7 +187,7 @@ export function ItemFormModal({ item, initialUrl = '', onClose, onSaved }: ItemF
                 ? `Détecté : ${PLATFORM_LABELS[effectivePlatform]} · ${CONTENT_TYPE_LABELS[effectiveType]}`
                 : 'Colle l’adresse du contenu à garder.')}
           </p>
-          <p className="muted small">Dès que l’adresse est valide, ThreadLens tente automatiquement de lire ses métadonnées publiques : l’URL complète est transmise au serveur. Tes notes et ta bibliothèque restent sur cet appareil.</p>
+          <p className="muted small">Dès que l’adresse est valide, ThreadLens tente automatiquement de lire ses métadonnées publiques : l’URL complète est transmise au serveur. Ta bibliothèque est sauvegardée dans l’espace ThreadLens ; une copie locale accélère son ouverture.</p>
         </div>
 
         {duplicate && (
