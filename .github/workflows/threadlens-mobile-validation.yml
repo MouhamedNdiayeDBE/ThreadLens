@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - feat/threadlens-d1-mobile-onboarding
+      - feat/threadlens-subscription-tiers
   workflow_dispatch:
 
 permissions:
@@ -37,8 +38,11 @@ jobs:
             echo "CLOUDFLARE_API_TOKEN is missing; staging deploy was not attempted." >&2
             exit 1
           }
-      - name: Install dependencies
-        run: npm ci --no-audit --no-fund
+      - name: Verify lockfile and install dependencies
+        run: |
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          npm run verify:lockfile
+          npm ci --no-audit --no-fund
       - name: Build PWA for staging
         env:
           VITE_METADATA_API_BASE_URL: https://threadlens-staging.mn4043607.workers.dev
@@ -69,8 +73,10 @@ jobs:
         with:
           node-version: '22'
           cache: npm
-      - name: Install dependencies and Playwright
+      - name: Verify lockfile, install dependencies and Playwright
         run: |
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          npm run verify:lockfile
           npm ci --no-audit --no-fund
           npm install --no-save --package-lock=false playwright
           npx playwright install --with-deps chromium
@@ -110,10 +116,11 @@ jobs:
           sdkmanager --channel=3 --install 'platforms;android-37.0' 'build-tools;37.0.0' 'platform-tools'
           test -s "$ANDROID_HOME/platforms/android-37.0/android.jar"
           test -x "$ANDROID_HOME/build-tools/37.0.0/apksigner"
-      - name: Install project dependencies
+      - name: Verify lockfile and install project dependencies
         run: |
-          npm ci --no-audit --no-fund
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
           npm run verify:lockfile
+          npm ci --no-audit --no-fund
       - name: Build bundled WebView app for staging API
         env:
           VITE_METADATA_API_BASE_URL: https://threadlens-staging.mn4043607.workers.dev
