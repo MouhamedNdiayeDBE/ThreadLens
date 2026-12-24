@@ -1,4 +1,5 @@
 import type { Collection, Relation, SavedItem, SearchHistoryEntry, Settings } from '../models';
+import type { BillingStatus } from '../billing/plans';
 
 export interface WorkspaceCredentials {
   id: string;
@@ -105,6 +106,28 @@ export async function deleteCloudLibrary(credentials: WorkspaceCredentials): Pro
   await request('/api/library', { method: 'DELETE', credentials });
 }
 
+export async function deleteCloudWorkspace(credentials: WorkspaceCredentials): Promise<void> {
+  await request('/api/workspace', { method: 'DELETE', credentials });
+}
+
+export async function loadBillingStatus(credentials: WorkspaceCredentials): Promise<BillingStatus> {
+  const result = await request<{ billing: BillingStatus }>('/api/billing/status', { credentials });
+  return result.billing;
+}
+
+export async function verifyGooglePlaySubscription(
+  credentials: WorkspaceCredentials,
+  productId: string,
+  purchaseToken: string,
+): Promise<BillingStatus> {
+  const result = await request<{ billing: BillingStatus }>('/api/billing/google/verify', {
+    method: 'POST',
+    credentials,
+    body: { productId, purchaseToken },
+  });
+  return result.billing;
+}
+
 export function hasLibraryData(library: CloudLibrary): boolean {
   return library.items.length > 0 || library.collections.length > 0 || library.relations.length > 0 ||
     library.history.length > 0 || JSON.stringify(library.settings) !== JSON.stringify({ viewMode: 'cards', saveSearchHistory: true, theme: 'light' });
@@ -118,8 +141,4 @@ export function recordsForLibrary(library: CloudLibrary): CloudRecord[] {
     { type: 'settings', id: 'settings', data: library.settings },
     { type: 'history', id: 'history', data: library.history },
   ];
-}
-
-export async function deleteCloudWorkspace(credentials: WorkspaceCredentials): Promise<void> {
-  await request('/api/workspace', { method: 'DELETE', credentials });
 }
