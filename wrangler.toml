@@ -43,3 +43,28 @@ enabled = true
 head_sampling_rate = 0.1
 persist = true
 
+
+[env.staging]
+name = "threadlens-staging"
+workers_dev = true
+routes = []
+
+[env.staging.assets]
+directory = "./dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = ["/api/*", "/healthz", "/sw.js", "/", "/index.html", "/privacy", "/privacy/*", "/support", "/support/*"]
+
+[[env.staging.ratelimits]]
+name = "METADATA_LIMITER"
+namespace_id = "2612182603"
+
+[env.staging.ratelimits.simple]
+limit = 30
+period = 60
+
+[[env.staging.d1_databases]]
+binding = "DB"
+database_name = "threadlens-staging"
+database_id = "0e22bfb3-46ed-450a-9bf3-e5bf96747cf3"
+migrations_dir = "migrations"
