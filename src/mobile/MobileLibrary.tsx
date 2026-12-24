@@ -5,18 +5,6 @@ import { formatDate, plural } from '../format';
 import { fold } from '../services/search';
 import { useLibrary } from '../store';
 
-const PLATFORM_ASSETS: Record<string, string> = {
-  reddit: '/assets/platform-reddit.svg',
-  discord: '/assets/platform-discord.svg',
-  youtube: '/assets/platform-youtube.svg',
-  x: '/assets/platform-x.svg',
-  facebook: '/assets/platform-facebook.svg',
-  instagram: '/assets/platform-instagram.svg',
-  tiktok: '/assets/platform-tiktok.svg',
-  snapchat: '/assets/platform-snapchat.svg',
-  web: '/assets/platform-web.svg',
-};
-
 export function MobileLibrary({ navigate, onAdd }: { navigate: (to: string) => void; onAdd: () => void }) {
   const { items, collections } = useLibrary();
   const [query, setQuery] = useState('');
@@ -83,9 +71,7 @@ export function MobileLibrary({ navigate, onAdd }: { navigate: (to: string) => v
         <div className="mobile-item-list">
           {shown.map((item) => (
             <button type="button" className="mobile-item-card" key={item.id} onClick={() => navigate('/item/' + encodeURIComponent(item.id))}>
-              <span className="mobile-item-platform">
-                <img src={PLATFORM_ASSETS[item.platform] || PLATFORM_ASSETS.web} alt="" aria-hidden="true" />
-              </span>
+              <span className="mobile-item-platform"><Icon name="globe" size={21} /></span>
               <span className="mobile-item-content">
                 <span className="mobile-item-meta">{PLATFORM_LABELS[item.platform]} <span>·</span> {formatDate(item.savedAt)}</span>
                 <strong>{item.title || 'Contenu sans titre'}</strong>
