@@ -129,6 +129,9 @@ async function validateViewport(browser, width, height) {
     assert.equal(localStorageLength, 0, 'The app must not write data to localStorage');
 
     await addSevenSeedItems(page, credentials.token, width);
+    // Plus is intentionally rendered on the Library surface, not in Settings.
+    await page.locator('.mobile-bottom-nav a[href="#/library"]').tap();
+    await page.getByRole('heading', { name: 'Bibliothèque' }).waitFor();
     await page.reload({ waitUntil: 'networkidle' });
     await page.getByRole('heading', { name: 'Bibliothèque' }).waitFor();
     await page.getByText('THREADLENS PLUS · EN PRÉPARATION').waitFor({ timeout: 10_000 });
