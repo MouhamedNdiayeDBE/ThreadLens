@@ -63,11 +63,11 @@ async function request<T>(
 }
 
 export async function createWorkspace(): Promise<{ credentials: WorkspaceCredentials; profile: WorkspaceProfile }> {
-  return request('/api/workspace/create', { method: 'POST', body: {} });
+  return request<{ credentials: WorkspaceCredentials; profile: WorkspaceProfile }>('/api/workspace/create', { method: 'POST', body: {} });
 }
 
 export async function accessWorkspace(token: string): Promise<{ credentials: WorkspaceCredentials; profile: WorkspaceProfile }> {
-  return request('/api/workspace/access', { method: 'POST', body: { token: token.trim() } });
+  return request<{ credentials: WorkspaceCredentials; profile: WorkspaceProfile }>('/api/workspace/access', { method: 'POST', body: { token: token.trim() } });
 }
 
 export async function loadWorkspaceProfile(credentials: WorkspaceCredentials): Promise<WorkspaceProfile> {
