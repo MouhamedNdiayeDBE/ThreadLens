@@ -3,7 +3,7 @@
 // continue en mémoire et le dit clairement (storageError).
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { DEFAULT_BILLING_STATUS, PLAN_LIMITS, type PlanId, type BillingStatus } from './billing/plans';
+import { DEFAULT_BILLING_STATUS, type BillingStatus } from './billing/plans';
 import {
   DEFAULT_SETTINGS,
   type Collection,
