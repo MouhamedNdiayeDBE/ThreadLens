@@ -1,0 +1,186 @@
+name: ThreadLens mobile validation (staging only)
+
+on:
+  push:
+    branches:
+      - feat/threadlens-d1-mobile-onboarding
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: threadlens-mobile-qa-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CLOUDFLARE_ACCOUNT_ID: d7fdb76575ab4fbc507cfd4d0e7859e9
+  THREADLENS_STAGING_URL: https://threadlens-staging.mn4043607.workers.dev
+
+jobs:
+  deploy-staging:
+    name: Deploy isolated Worker and D1 staging
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Check staging deployment secret
+        run: |
+          test -n "$CLOUDFLARE_API_TOKEN" || {
+            echo "CLOUDFLARE_API_TOKEN is missing; staging deploy was not attempted." >&2
+            exit 1
+          }
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Build PWA for staging
+        env:
+          VITE_METADATA_API_BASE_URL: https://threadlens-staging.mn4043607.workers.dev
+        run: npm run build
+      - name: Apply migrations to staging D1 only
+        run: npx --yes wrangler@4 d1 migrations apply threadlens-staging --remote --env staging --config wrangler.toml
+      - name: Deploy staging Worker only
+        run: npx --yes wrangler@4 deploy --env staging --config wrangler.toml
+      - name: Verify staging health and API
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error "$THREADLENS_STAGING_URL/healthz" | tee /tmp/health.json
+          grep -q '"service":"threadlens"' /tmp/health.json
+          status="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
+            -H 'content-type: application/json' \
+            --data '{"url":"http://127.0.0.1","platform":"web"}' \
+            "$THREADLENS_STAGING_URL/api/metadata")"
+          test "$status" = "422"
+
+  mobile-web:
+    name: Touch UI tests at 360px and 390px
+    needs: deploy-staging
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Install dependencies and Playwright
+        run: |
+          npm ci --no-audit --no-fund
+          npm install --no-save --package-lock=false playwright
+          npx playwright install --with-deps chromium
+      - name: Exercise mobile onboarding, save/search, settings and Plus
+        run: node scripts/mobile-ui-validation.mjs
+      - name: Upload mobile screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: threadlens-mobile-ui-evidence
+          path: mobile-evidence/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  build-android:
+    name: Build Capacitor APK against staging
+    needs: deploy-staging
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
+      - name: Install Android API 37 and Build Tools 37
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager --channel=3 --install 'platforms;android-37.0' 'build-tools;37.0.0' 'platform-tools'
+          test -s "$ANDROID_HOME/platforms/android-37.0/android.jar"
+          test -x "$ANDROID_HOME/build-tools/37.0.0/apksigner"
+      - name: Install project dependencies
+        run: |
+          npm ci --no-audit --no-fund
+          npm run verify:lockfile
+      - name: Build bundled WebView app for staging API
+        env:
+          VITE_METADATA_API_BASE_URL: https://threadlens-staging.mn4043607.workers.dev
+        run: npm run build:android
+      - name: Generate and configure Capacitor Android project
+        run: |
+          npm run android:setup
+          npx cap sync android
+      - name: Assemble debug APK
+        working-directory: android
+        run: ./gradlew --no-daemon assembleDebug
+      - name: Verify APK package
+        run: |
+          test -s android/app/build/outputs/apk/debug/app-debug.apk
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose android/app/build/outputs/apk/debug/app-debug.apk
+          sha256sum android/app/build/outputs/apk/debug/app-debug.apk
+      - name: Upload staging APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: threadlens-staging-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+
+  android-emulator:
+    name: Install and launch APK on Android emulator
+    needs: build-android
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: threadlens-staging-debug-apk
+          path: ./apk
+      - name: Boot Android phone emulator and install app
+        uses: ReactiveCircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: Pixel_2
+          disable-animations: true
+          script: |
+            set -euo pipefail
+            adb shell wm size 360x800
+            adb shell wm density 160
+            adb install -r ./apk/app-debug.apk
+            adb shell am force-stop com.scholasync.threadlens
+            adb shell monkey -p com.scholasync.threadlens 1
+            sleep 15
+            adb shell pidof com.scholasync.threadlens
+            adb shell dumpsys activity activities | grep -E 'mResumedActivity|ResumedActivity'
+            adb exec-out screencap -p > threadlens-android-360x800.png
+            adb logcat -d -t 6000 > threadlens-android-logcat.txt
+            if grep -E 'FATAL EXCEPTION|Process: com.scholasync.threadlens' threadlens-android-logcat.txt; then
+              exit 1
+            fi
+      - name: Upload Android emulator evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: threadlens-android-emulator-evidence
+          path: |
+            threadlens-android-360x800.png
+            threadlens-android-logcat.txt
+          if-no-files-found: ignore
+          retention-days: 14
