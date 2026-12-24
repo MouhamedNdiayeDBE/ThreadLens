@@ -208,6 +208,8 @@ export function clearAll(): Promise<void> {
     tx.objectStore(META).delete('settings');
     tx.objectStore(META).delete('searchHistory');
     tx.objectStore(META).delete('syncQueue');
+    tx.objectStore(META).delete('workspaceCredentials');
+    tx.objectStore(META).delete('workspaceProfile');
   });
 }
 
