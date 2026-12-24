@@ -21,8 +21,11 @@ import {
   loadCloudLibrary,
   loadWorkspaceProfile,
   replaceCloudLibrary,
+  syncCloudRecords,
+  deleteCloudLibrary,
   updateWorkspaceProfile,
   type CloudLibrary,
+  type CloudRecord,
   type WorkspaceCredentials,
   type WorkspaceProfile,
 } from './services/workspace';
@@ -122,6 +125,26 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const ref = useRef(state);
   const credentialsRef = useRef<WorkspaceCredentials | null>(null);
   const syncQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const pendingSyncRef = useRef<db.StoredSyncQueue>({ upsert: [], remove: [] });
+
+  const flushPending = useCallback(async (credentials: WorkspaceCredentials) => {
+    const task = syncQueueRef.current.catch(() => undefined).then(async () => {
+      while (pendingSyncRef.current.upsert.length > 0 || pendingSyncRef.current.remove.length > 0) {
+        const sentUpserts = pendingSyncRef.current.upsert.slice(0, 200);
+        const sentRemovals = pendingSyncRef.current.remove.slice(0, 250);
+        await syncCloudRecords(credentials, sentUpserts as CloudRecord[], sentRemovals);
+        const upsertSet = new Set(sentUpserts);
+        const removeSet = new Set(sentRemovals);
+        pendingSyncRef.current = {
+          upsert: pendingSyncRef.current.upsert.filter((record) => !upsertSet.has(record)),
+          remove: pendingSyncRef.current.remove.filter((record) => !removeSet.has(record)),
+        };
+        await db.saveSyncQueue(pendingSyncRef.current);
+      }
+    });
+    syncQueueRef.current = task;
+    await task;
+  }, []);
 
   const commit = useCallback((next: State) => {
     ref.current = next;
@@ -133,35 +156,57 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     [commit],
   );
 
-  /** Met d'abord à jour le cache local, puis synchronise une photo cohérente vers D1. */
+  /** Conserve localement les opérations puis les synchronise par fiche vers D1. */
   const persist = useCallback(
-    async (write: () => Promise<void>) => {
+    async (
+      write: () => Promise<void>,
+      changes?: { upsert?: CloudRecord[]; remove?: Array<{ type: CloudRecord['type']; id: string }> },
+    ) => {
       let localError: string | null = null;
       try {
         await write();
       } catch (error) {
         localError = error instanceof Error ? error.message : 'Erreur inconnue';
       }
+
+      if (changes) {
+        for (const record of changes.upsert ?? []) {
+          const key = record.type + ':' + record.id;
+          pendingSyncRef.current.upsert = pendingSyncRef.current.upsert.filter((item) => item.type + ':' + item.id !== key);
+          pendingSyncRef.current.remove = pendingSyncRef.current.remove.filter((item) => item.type + ':' + item.id !== key);
+          pendingSyncRef.current.upsert.push(record);
+        }
+        for (const record of changes.remove ?? []) {
+          const key = record.type + ':' + record.id;
+          pendingSyncRef.current.upsert = pendingSyncRef.current.upsert.filter((item) => item.type + ':' + item.id !== key);
+          pendingSyncRef.current.remove = pendingSyncRef.current.remove.filter((item) => item.type + ':' + item.id !== key);
+          pendingSyncRef.current.remove.push(record);
+        }
+        try {
+          await db.saveSyncQueue(pendingSyncRef.current);
+        } catch (error) {
+          localError = error instanceof Error ? error.message : 'Impossible de garder la file de synchronisation.';
+        }
+      }
+
       const credentials = credentialsRef.current;
       let cloudError: string | null = null;
-      if (credentials) {
-        const snapshot = asCloudLibrary(ref.current);
-        syncQueueRef.current = syncQueueRef.current.catch(() => undefined).then(() => replaceCloudLibrary(credentials, snapshot));
+      if (credentials && changes) {
         try {
-          await syncQueueRef.current;
+          await flushPending(credentials);
         } catch (error) {
           cloudError = error instanceof Error ? error.message : 'Erreur de synchronisation inconnue';
         }
       }
       if (cloudError) {
-        update({ storageError: 'Copie locale conservée, mais la synchronisation cloud est en attente : ' + cloudError });
+        update({ storageError: 'Copie locale conservée ; synchronisation cloud en attente : ' + cloudError });
       } else if (localError) {
-        update({ storageError: 'La bibliothèque cloud est à jour, mais le cache local a échoué : ' + localError });
-      } else if (credentials) {
+        update({ storageError: 'La synchronisation est en cours, mais le cache local a rencontré une erreur : ' + localError });
+      } else if (credentials && pendingSyncRef.current.upsert.length === 0 && pendingSyncRef.current.remove.length === 0) {
         update({ storageError: null });
       }
     },
-    [update],
+    [flushPending, update],
   );
 
   useEffect(() => {
@@ -178,6 +223,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       try {
         local = await db.loadAll();
         localProfile = await db.getWorkspaceProfile();
+        pendingSyncRef.current = await db.getSyncQueue();
       } catch (error) {
         if (!cancelled) {
           const message = error instanceof Error ? error.message : 'Erreur inconnue';
@@ -207,6 +253,12 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         if (!hasLibraryData(remote) && hasLocalLibraryData(localLibrary)) {
           await replaceCloudLibrary(credentials, localLibrary);
           activeLibrary = localLibrary;
+          pendingSyncRef.current = { upsert: [], remove: [] };
+          await db.saveSyncQueue(pendingSyncRef.current);
+        } else {
+          // Les changements effectués hors connexion sont rejoués avant de rafraîchir le cache.
+          await flushPending(credentials);
+          activeLibrary = await loadCloudLibrary(credentials);
         }
         await db.replaceAll(activeLibrary);
         await db.saveWorkspaceProfile(profile);
@@ -229,7 +281,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
           ...local,
           ...profileFields(localProfile),
           ready: true,
-          storageError: 'Mode hors connexion : la copie locale reste accessible. La synchronisation cloud reprendra lors d’une prochaine connexion ou modification. ' + message,
+          storageError: 'Mode hors connexion : la copie locale reste accessible. Les changements en attente seront rejoués au retour du réseau. ' + message,
         });
       }
     })();
@@ -237,7 +289,40 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [commit]);
+  }, [commit, flushPending]);
+
+
+  useEffect(() => {
+    let syncing = false;
+    const syncWhenOnline = async () => {
+      if (syncing) return;
+      syncing = true;
+      try {
+        let credentials = credentialsRef.current;
+        if (!credentials) {
+          const created = await createWorkspace();
+          credentials = created.credentials;
+          credentialsRef.current = credentials;
+          await db.saveWorkspaceCredentials(credentials);
+          await db.saveWorkspaceProfile(created.profile);
+          await replaceCloudLibrary(credentials, asCloudLibrary(ref.current));
+          pendingSyncRef.current = { upsert: [], remove: [] };
+          await db.saveSyncQueue(pendingSyncRef.current);
+          update({ ...profileFields(created.profile), storageError: null });
+        } else {
+          await flushPending(credentials);
+          update({ storageError: null });
+        }
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'Erreur inconnue';
+        update({ storageError: 'Synchronisation toujours indisponible : ' + message });
+      } finally {
+        syncing = false;
+      }
+    };
+    window.addEventListener('online', syncWhenOnline);
+    return () => window.removeEventListener('online', syncWhenOnline);
+  }, [flushPending, update]);
 
   const api = useMemo<Library>(() => {
     const nameTaken = (name: string, exceptId?: string) =>
@@ -257,7 +342,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       async addItem(input) {
         const item = buildItem(input);
         update({ items: [item, ...ref.current.items] });
-        await persist(() => db.saveItem(item));
+        await persist(() => db.saveItem(item), { upsert: [{ type: 'item', id: item.id, data: item }] });
         return item;
       },
 
@@ -266,7 +351,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         if (!existing) return;
         const next = applyEdit(existing, input);
         update({ items: ref.current.items.map((i) => (i.id === id ? next : i)) });
-        await persist(() => db.saveItem(next));
+        await persist(() => db.saveItem(next), { upsert: [{ type: 'item', id: next.id, data: next }] });
       },
 
       async patchItem(id, patch) {
@@ -278,11 +363,14 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       },
 
       async deleteItem(id) {
+        const removedRelations = ref.current.relations.filter((r) => r.fromId === id || r.toId === id);
         update({
           items: ref.current.items.filter((i) => i.id !== id),
           relations: ref.current.relations.filter((r) => r.fromId !== id && r.toId !== id),
         });
-        await persist(() => db.deleteItem(id));
+        await persist(() => db.deleteItem(id), {
+          remove: [{ type: 'item', id }, ...removedRelations.map((r) => ({ type: 'relation' as const, id: r.id }))],
+        });
       },
 
       markViewed(id) {
@@ -290,7 +378,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         if (!existing) return;
         const next = { ...existing, lastViewedAt: Date.now(), viewCount: existing.viewCount + 1 };
         update({ items: ref.current.items.map((i) => (i.id === id ? next : i)) });
-        void persist(() => db.saveItem(next));
+        void persist(() => db.saveItem(next), { upsert: [{ type: 'item', id: next.id, data: next }] });
       },
 
       addCollection(raw) {
@@ -298,7 +386,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         if (!check.ok) return check;
         const collection: Collection = { id: newId(), name: check.name, favorite: false, createdAt: Date.now() };
         update({ collections: [...ref.current.collections, collection] });
-        void persist(() => db.saveCollection(collection));
+        void persist(() => db.saveCollection(collection), { upsert: [{ type: 'collection', id: collection.id, data: collection }] });
         return { ok: true, collection };
       },
 
@@ -309,7 +397,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         if (!existing) return { ok: false, error: 'Collection introuvable.' };
         const next = { ...existing, name: check.name };
         update({ collections: ref.current.collections.map((c) => (c.id === id ? next : c)) });
-        void persist(() => db.saveCollection(next));
+        void persist(() => db.saveCollection(next), { upsert: [{ type: 'collection', id: next.id, data: next }] });
         return { ok: true };
       },
 
@@ -322,11 +410,15 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       },
 
       deleteCollection(id) {
+        const detached = ref.current.items.filter((item) => item.collectionId === id).map((item) => ({ ...item, collectionId: null }));
         update({
           collections: ref.current.collections.filter((c) => c.id !== id),
           items: ref.current.items.map((i) => (i.collectionId === id ? { ...i, collectionId: null } : i)),
         });
-        void persist(() => db.deleteCollection(id));
+        void persist(() => db.deleteCollection(id), {
+          upsert: detached.map((data) => ({ type: 'item' as const, id: data.id, data })),
+          remove: [{ type: 'collection', id }],
+        });
       },
 
       addRelation(fromId, toId, explanation) {
@@ -340,20 +432,20 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         }
         const relation: Relation = { id: newId(), fromId, toId, explanation: explanation.trim().slice(0, 1000), createdAt: Date.now() };
         update({ relations: [relation, ...relations] });
-        void persist(() => db.saveRelation(relation));
+        void persist(() => db.saveRelation(relation), { upsert: [{ type: 'relation', id: relation.id, data: relation }] });
         return { ok: true };
       },
 
       deleteRelation(id) {
         update({ relations: ref.current.relations.filter((r) => r.id !== id) });
-        void persist(() => db.deleteRelation(id));
+        void persist(() => db.deleteRelation(id), { remove: [{ type: 'relation', id }] });
       },
 
       updateSettings(patch) {
         const settings = { ...ref.current.settings, ...patch };
         if (settings.theme === 'system') settings.theme = 'light';
         update({ settings });
-        void persist(() => db.saveSettings(settings));
+        void persist(() => db.saveSettings(settings), { upsert: [{ type: 'settings', id: 'settings', data: settings }] });
       },
 
       recordSearch(query) {
@@ -364,12 +456,12 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
           ...ref.current.history.filter((h) => h.query.toLowerCase() !== q.toLowerCase()),
         ].slice(0, MAX_HISTORY);
         update({ history });
-        void persist(() => db.saveHistory(history));
+        void persist(() => db.saveHistory(history), { upsert: [{ type: 'history', id: 'history', data: history }] });
       },
 
       clearHistory() {
         update({ history: [] });
-        void persist(() => db.saveHistory([]));
+        void persist(() => db.saveHistory([]), { upsert: [{ type: 'history', id: 'history', data: [] }] });
       },
 
       exportData() {
@@ -414,13 +506,23 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
           collections: [...collections, ...newCollections],
           relations: [...newRelations, ...relations],
         });
-        await persist(() => db.addMany({ items: newItems, collections: newCollections, relations: newRelations }));
+        await persist(() => db.addMany({ items: newItems, collections: newCollections, relations: newRelations }), { upsert: [...newItems.map((data) => ({ type: 'item' as const, id: data.id, data })), ...newCollections.map((data) => ({ type: 'collection' as const, id: data.id, data })), ...newRelations.map((data) => ({ type: 'relation' as const, id: data.id, data }))] });
         return { added: newItems.length, duplicates, skipped: backup.skipped, collectionsAdded: newCollections.length };
       },
 
       async deleteAllData() {
         update({ items: [], collections: [], relations: [], history: [], settings: DEFAULT_SETTINGS });
-        await persist(() => db.clearAll());
+        try {
+          await db.clearAll();
+          pendingSyncRef.current = { upsert: [], remove: [] };
+          const credentials = credentialsRef.current;
+          if (credentials) await deleteCloudLibrary(credentials);
+          await db.saveSyncQueue(pendingSyncRef.current);
+          update({ storageError: null });
+        } catch (error) {
+          const message = error instanceof Error ? error.message : 'Erreur inconnue';
+          update({ storageError: 'Suppression locale effectuée, mais la suppression cloud doit être réessayée : ' + message });
+        }
       },
 
       async completeOnboarding(focus) {
