@@ -5,7 +5,7 @@ const NAV = [
   { id: 'library', label: 'Bibliothèque', href: '/library', icon: 'bookmark' as const },
   { id: 'collections', label: 'Collections', href: '/collections', icon: 'folder' as const },
   { id: 'search', label: 'Recherche', href: '/search', icon: 'search' as const },
-  { id: 'settings', label: 'Réglages', href: '/settings', icon: 'settings' as const },
+  { id: 'settings', label: 'Réglages', href: '/settings', icon: 'sliders' as const },
 ];
 
 export function MobileShell({
