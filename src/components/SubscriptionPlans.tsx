@@ -81,6 +81,7 @@ export function SubscriptionPlans() {
     setMessage('');
     try {
       const { NativePurchases, PURCHASE_TYPE } = await import('@capgo/native-purchases');
+      await NativePurchases.configure({ autoFinishTransactions: false });
       await NativePurchases.restorePurchases();
       const result = await NativePurchases.getPurchases({
         productType: PURCHASE_TYPE.SUBS,
@@ -127,6 +128,7 @@ export function SubscriptionPlans() {
         throw new Error('Cette offre Google Play n’est plus disponible. Actualise les formules puis réessaie.');
       }
       const { NativePurchases, PURCHASE_TYPE } = await import('@capgo/native-purchases');
+      await NativePurchases.configure({ autoFinishTransactions: false });
       const result = await NativePurchases.purchaseProduct({
         productIdentifier: plan.productId,
         planIdentifier: selectedOffer.basePlanId,
@@ -218,11 +220,14 @@ export function SubscriptionPlans() {
               <button
                 type="button"
                 className={'button' + (plan.highlighted ? ' primary' : '')}
-                disabled={!selected && !canBuy}
-                onClick={() => selected ? void manage() : void purchase(plan.productId)}
+                disabled={selected ? !isAndroid : !canBuy}
+                onClick={() => {
+                  if (selected && isAndroid) void manage();
+                  else if (!selected) void purchase(plan.productId);
+                }}
               >
                 {selected
-                  ? 'Gérer mon abonnement'
+                  ? isAndroid ? 'Gérer mon abonnement' : 'Abonnement géré via Google Play'
                   : busy
                     ? 'Vérification…'
                     : canBuy
