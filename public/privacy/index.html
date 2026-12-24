@@ -15,7 +15,7 @@
     <a class="legal-brand" href="/" aria-label="Retour à ThreadLens"><img src="/assets/threadlens-logo-option-2-024.png" alt="ThreadLens"></a>
     <p class="eyebrow">CONFIDENTIALITÉ</p>
     <h1>Politique de confidentialité</h1>
-    <p class="updated">Version 1.1 · 24 décembre 2026</p>
+    <p class="updated">Version 1.2 · 24 décembre 2026</p>
 
     <p>ThreadLens est une bibliothèque personnelle de liens. Cette politique décrit les données utilisées par l’application web et Android.</p>
 
@@ -38,10 +38,15 @@
     <h2>6. Hors connexion et synchronisation</h2>
     <p>Les contenus déjà chargés restent consultables hors connexion. Les modifications sont conservées dans une file locale IndexedDB puis envoyées vers D1 lorsque la connexion revient. L’extraction de nouvelles métadonnées exige une connexion Internet ; vous pouvez néanmoins saisir un titre et enregistrer un lien. Si une synchronisation est en attente, l’application affiche un avertissement dans son interface.</p>
 
-    <h2>7. Publicité, suivi et compte</h2>
+    <h2>7. Abonnements et paiements Google Play</h2>
+    <p>Lorsque les abonnements sont disponibles pour votre compte et votre pays, ThreadLens peut proposer les formules Plus et Pro dans l’application Android. L’achat, le renouvellement, l’annulation et le traitement des moyens de paiement sont gérés par Google Play. ThreadLens ne reçoit ni ne stocke les numéros de carte bancaire ou les coordonnées de paiement.</p>
+    <p>Après un achat, l’application transmet le jeton d’achat Google Play au serveur ThreadLens par HTTPS. Le serveur vérifie le produit, le forfait, l’état et la date d’expiration auprès de l’API Google Play Developer avant d’activer les limites de la formule correspondante. Le jeton n’est jamais conservé en clair : ThreadLens conserve son empreinte SHA-256 et une copie chiffrée AES-GCM dans Cloudflare D1 afin de pouvoir revérifier les renouvellements, annulations et expirations. Le profil de l’espace conserve aussi la formule, l’identifiant du produit, l’état de l’abonnement, sa date d’expiration, le renouvellement automatique et l’identifiant de commande lorsqu’il est fourni par Google.</p>
+    <p>Le statut est revérifié auprès de Google Play lorsque l’application actualise l’abonnement. La perte de l’accès payant ne supprime aucun contenu déjà enregistré : si la bibliothèque dépasse les limites de la formule active, les nouvelles créations sont temporairement bloquées, mais les données existantes restent consultables, modifiables et exportables.</p>
+
+    <h2>8. Publicité, suivi et compte</h2>
     <p>Cette version n’intègre pas de publicité, de profilage publicitaire, d’analytics tiers ni de SDK de suivi. Aucun compte e-mail ou numéro de téléphone n’est demandé. L’accès repose sur une clé privée de bibliothèque ; sa perte signifie que vous ne pourrez plus retrouver l’espace à moins qu’un appareil associé reste accessible.</p>
 
-    <h2>8. Contact</h2>
+    <h2>9. Contact</h2>
     <p>Pour toute question relative à la confidentialité, écrivez à <a href="mailto:contact@scholasync.com?subject=ThreadLens%20-%20Confidentialit%C3%A9">contact@scholasync.com</a>.</p>
 
     <footer><a href="/">Retour à ThreadLens</a> · <a href="/support">Support</a></footer>
