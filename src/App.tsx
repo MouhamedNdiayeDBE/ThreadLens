@@ -59,7 +59,6 @@ function Shell() {
     storageError,
     settings,
     updateSettings,
-    items,
     onboardingCompletedAt,
     completeOnboarding,
   } = useLibrary();
