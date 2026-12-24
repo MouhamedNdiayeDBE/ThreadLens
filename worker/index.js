@@ -1,6 +1,6 @@
 import { extractPageMetadata } from './metadata.js';
 
-const VERSION = '0.2.6';
+const VERSION = '0.3.0';
 const MAX_BODY_BYTES = 8_192;
 const ALLOWED_ORIGINS = new Set([
   'https://threadlens.scholasync.com',
@@ -28,15 +28,15 @@ function jsonResponse(value, status, origin = '') {
   if (origin && ALLOWED_ORIGINS.has(origin)) {
     headers.set('access-control-allow-origin', origin);
     headers.set('access-control-allow-methods', 'POST, OPTIONS');
-    headers.set('access-control-allow-headers', 'Content-Type');
+    headers.set('access-control-allow-headers', 'Content-Type, Authorization');
     headers.set('access-control-max-age', '600');
   }
   return new Response(status === 204 || status === 304 ? null : JSON.stringify(value), { status, headers });
 }
 
-async function readLimitedBody(request) {
+async function readLimitedBody(request, maxBytes = MAX_BODY_BYTES) {
   const declared = Number(request.headers.get('content-length') || 0);
-  if (declared > MAX_BODY_BYTES) throw Object.assign(new Error('La requête est trop volumineuse.'), { statusCode: 413 });
+  if (declared > maxBytes) throw Object.assign(new Error('La requête est trop volumineuse.'), { statusCode: 413 });
   if (!request.body) return '';
   const reader = request.body.getReader();
   const decoder = new TextDecoder();
@@ -47,7 +47,7 @@ async function readLimitedBody(request) {
       const { done, value: chunk } = await reader.read();
       if (done) break;
       total += chunk.byteLength;
-      if (total > MAX_BODY_BYTES) {
+      if (total > maxBytes) {
         await reader.cancel();
         throw Object.assign(new Error('La requête est trop volumineuse.'), { statusCode: 413 });
       }
@@ -99,6 +99,258 @@ async function handleMetadata(request, env, origin) {
   }
 }
 
+
+const WORKSPACE_BODY_LIMIT = 1_048_576;
+const RECORD_TYPES = new Set(['item', 'collection', 'relation', 'settings', 'history']);
+const MAX_LIBRARY_RECORDS = 500;
+const DEFAULT_LIBRARY_SETTINGS = { viewMode: 'cards', saveSearchHistory: true, theme: 'light' };
+
+function workspaceProfile(row) {
+  return {
+    id: row.id,
+    createdAt: Number(row.created_at),
+    onboardingCompletedAt: row.onboarding_completed_at == null ? null : Number(row.onboarding_completed_at),
+    onboardingFocus: row.onboarding_focus ?? null,
+    paywallDismissedUntil: row.paywall_dismissed_until == null ? null : Number(row.paywall_dismissed_until),
+    plusInterestAt: row.plus_interest_at == null ? null : Number(row.plus_interest_at),
+  };
+}
+
+async function sha256Hex(value) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(digest), (part) => part.toString(16).padStart(2, '0')).join('');
+}
+
+function makeWorkspaceToken() {
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  return Array.from(bytes, (part) => part.toString(16).padStart(2, '0')).join('');
+}
+
+async function readWorkspaceJson(request) {
+  const contentType = String(request.headers.get('content-type') || '').split(';', 1)[0].trim().toLowerCase();
+  if (contentType !== 'application/json') {
+    throw Object.assign(new Error('Le corps doit être au format JSON.'), { statusCode: 415 });
+  }
+  const text = await readLimitedBody(request, WORKSPACE_BODY_LIMIT);
+  try {
+    const value = JSON.parse(text || '{}');
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Objet JSON attendu.');
+    return value;
+  } catch {
+    throw Object.assign(new Error('Le JSON envoyé est invalide.'), { statusCode: 400 });
+  }
+}
+
+async function enforceWorkspaceRateLimit(request, env) {
+  if (!env.METADATA_LIMITER) return false;
+  try {
+    const ip = request.headers.get('cf-connecting-ip') || 'unknown-client';
+    const result = await env.METADATA_LIMITER.limit({ key: 'workspace:' + ip });
+    return Boolean(result.success);
+  } catch {
+    return false;
+  }
+}
+
+async function getWorkspaceByToken(env, token) {
+  if (!env.DB || typeof token !== 'string' || !/^[a-f0-9]{64}$/i.test(token)) return null;
+  const tokenHash = await sha256Hex(token.toLowerCase());
+  return env.DB.prepare(
+    'SELECT id, created_at, onboarding_completed_at, onboarding_focus, paywall_dismissed_until, plus_interest_at FROM workspaces WHERE token_hash = ? LIMIT 1',
+  ).bind(tokenHash).first();
+}
+
+async function authenticateWorkspace(request, env) {
+  const value = request.headers.get('authorization') || '';
+  const match = /^Bearer ([a-f0-9]{64})$/i.exec(value);
+  if (!match) return null;
+  return getWorkspaceByToken(env, match[1]);
+}
+
+function validateRecord(record) {
+  if (!record || typeof record !== 'object' || !RECORD_TYPES.has(record.type)) return null;
+  if (typeof record.id !== 'string' || !record.id.trim() || record.id.length > 200) return null;
+  let payload;
+  try { payload = JSON.stringify(record.data); } catch { return null; }
+  if (typeof payload !== 'string' || new TextEncoder().encode(payload).byteLength > 150_000) return null;
+  return { type: record.type, id: record.id, payload };
+}
+
+function recordsFromLibrary(library) {
+  const records = [];
+  for (const item of Array.isArray(library.items) ? library.items : []) records.push({ type: 'item', id: item.id, data: item });
+  for (const collection of Array.isArray(library.collections) ? library.collections : []) records.push({ type: 'collection', id: collection.id, data: collection });
+  for (const relation of Array.isArray(library.relations) ? library.relations : []) records.push({ type: 'relation', id: relation.id, data: relation });
+  records.push({ type: 'settings', id: 'settings', data: library.settings || DEFAULT_LIBRARY_SETTINGS });
+  records.push({ type: 'history', id: 'history', data: Array.isArray(library.history) ? library.history : [] });
+  return records;
+}
+
+function libraryFromRows(rows) {
+  const library = { items: [], collections: [], relations: [], settings: DEFAULT_LIBRARY_SETTINGS, history: [] };
+  for (const row of rows) {
+    let payload;
+    try { payload = JSON.parse(row.payload_json); } catch { continue; }
+    if (row.record_type === 'item') library.items.push(payload);
+    else if (row.record_type === 'collection') library.collections.push(payload);
+    else if (row.record_type === 'relation') library.relations.push(payload);
+    else if (row.record_type === 'settings') library.settings = { ...DEFAULT_LIBRARY_SETTINGS, ...payload };
+    else if (row.record_type === 'history' && Array.isArray(payload)) library.history = payload;
+  }
+  library.items.sort((a, b) => Number(b.savedAt || 0) - Number(a.savedAt || 0));
+  return library;
+}
+
+async function writeRecords(env, workspaceId, upserts, removals = []) {
+  const now = Date.now();
+  const statements = [];
+  for (const record of upserts) {
+    statements.push(env.DB.prepare(
+      'INSERT INTO library_records (workspace_id, record_type, record_id, payload_json, updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(workspace_id, record_type, record_id) DO UPDATE SET payload_json = excluded.payload_json, updated_at = excluded.updated_at',
+    ).bind(workspaceId, record.type, record.id, record.payload, now));
+  }
+  for (const record of removals) {
+    statements.push(env.DB.prepare(
+      'DELETE FROM library_records WHERE workspace_id = ? AND record_type = ? AND record_id = ?',
+    ).bind(workspaceId, record.type, record.id));
+  }
+  if (statements.length) await env.DB.batch(statements);
+}
+
+async function handleWorkspaceApi(request, env, origin, pathname) {
+  if (origin && !ALLOWED_ORIGINS.has(origin)) return jsonResponse({ error: 'Origine non autorisée.' }, 403, origin);
+  if (request.method === 'OPTIONS') return jsonResponse({}, 204, origin);
+  if (request.method !== 'GET' && request.method !== 'POST' && request.method !== 'PATCH' && request.method !== 'DELETE') {
+    return jsonResponse({ error: 'Méthode non autorisée.' }, 405, origin);
+  }
+  if (!env.DB) return jsonResponse({ error: 'La base de données ThreadLens n’est pas configurée.' }, 503, origin);
+
+  try {
+    if (pathname === '/api/workspace/create' || pathname === '/api/workspace/access') {
+      if (request.method !== 'POST') return jsonResponse({ error: 'Méthode non autorisée.' }, 405, origin);
+      if (!(await enforceWorkspaceRateLimit(request, env))) {
+        return jsonResponse({ error: 'Trop de demandes. Réessaie dans une minute.' }, 429, origin);
+      }
+      const body = await readWorkspaceJson(request);
+      if (pathname.endsWith('/create')) {
+        const id = crypto.randomUUID();
+        const token = makeWorkspaceToken();
+        const tokenHash = await sha256Hex(token);
+        const now = Date.now();
+        await env.DB.prepare(
+          'INSERT INTO workspaces (id, token_hash, created_at, updated_at) VALUES (?, ?, ?, ?)',
+        ).bind(id, tokenHash, now, now).run();
+        const row = await env.DB.prepare(
+          'SELECT id, created_at, onboarding_completed_at, onboarding_focus, paywall_dismissed_until, plus_interest_at FROM workspaces WHERE id = ?',
+        ).bind(id).first();
+        return jsonResponse({ credentials: { id, token }, profile: workspaceProfile(row) }, 201, origin);
+      }
+
+      const token = typeof body.token === 'string' ? body.token.toLowerCase() : '';
+      const row = await getWorkspaceByToken(env, token);
+      if (!row) return jsonResponse({ error: 'Clé de bibliothèque invalide.' }, 401, origin);
+      return jsonResponse({ credentials: { id: row.id, token }, profile: workspaceProfile(row) }, 200, origin);
+    }
+
+    const workspace = await authenticateWorkspace(request, env);
+    if (!workspace) return jsonResponse({ error: 'Clé de bibliothèque manquante ou invalide.' }, 401, origin);
+
+    if (pathname === '/api/workspace' && request.method === 'GET') {
+      return jsonResponse({ profile: workspaceProfile(workspace) }, 200, origin);
+    }
+
+    if (pathname === '/api/workspace' && request.method === 'PATCH') {
+      const body = await readWorkspaceJson(request);
+      const assignments = ['updated_at = ?'];
+      const params = [Date.now()];
+      if (Object.prototype.hasOwnProperty.call(body, 'onboardingFocus')) {
+        const focus = typeof body.onboardingFocus === 'string' ? body.onboardingFocus.trim().slice(0, 60) : '';
+        assignments.push('onboarding_focus = ?');
+        params.push(focus || null);
+      }
+      if (body.onboardingCompleted === true) {
+        assignments.push('onboarding_completed_at = COALESCE(onboarding_completed_at, ?)');
+        params.push(Date.now());
+      }
+      if (Number.isFinite(body.paywallDismissedUntil)) {
+        assignments.push('paywall_dismissed_until = ?');
+        params.push(Math.max(0, Math.floor(body.paywallDismissedUntil)));
+      }
+      if (body.plusInterest === true) {
+        assignments.push('plus_interest_at = COALESCE(plus_interest_at, ?)');
+        params.push(Date.now());
+      }
+      params.push(workspace.id);
+      await env.DB.prepare('UPDATE workspaces SET ' + assignments.join(', ') + ' WHERE id = ?').bind(...params).run();
+      const row = await env.DB.prepare(
+        'SELECT id, created_at, onboarding_completed_at, onboarding_focus, paywall_dismissed_until, plus_interest_at FROM workspaces WHERE id = ?',
+      ).bind(workspace.id).first();
+      return jsonResponse({ profile: workspaceProfile(row) }, 200, origin);
+    }
+
+    if (pathname === '/api/library' && request.method === 'GET') {
+      const result = await env.DB.prepare(
+        'SELECT record_type, record_id, payload_json FROM library_records WHERE workspace_id = ? ORDER BY updated_at DESC LIMIT 1000',
+      ).bind(workspace.id).all();
+      return jsonResponse({ library: libraryFromRows(result.results || []) }, 200, origin);
+    }
+
+    if (pathname === '/api/library/sync' && request.method === 'POST') {
+      const body = await readWorkspaceJson(request);
+      const rawUpserts = Array.isArray(body.upsert) ? body.upsert : [];
+      const rawRemovals = Array.isArray(body.remove) ? body.remove : [];
+      if (rawUpserts.length > 250 || rawRemovals.length > 300) {
+        return jsonResponse({ error: 'Trop de modifications dans une seule synchronisation.' }, 413, origin);
+      }
+      const upserts = rawUpserts.map(validateRecord);
+      const removals = rawRemovals.map((r) => r && RECORD_TYPES.has(r.type) && typeof r.id === 'string' && r.id.length <= 200
+        ? { type: r.type, id: r.id } : null);
+      if (upserts.some((r) => !r) || removals.some((r) => !r)) {
+        return jsonResponse({ error: 'Une ou plusieurs données sont invalides.' }, 400, origin);
+      }
+      await writeRecords(env, workspace.id, upserts, removals);
+      return jsonResponse({ ok: true, saved: upserts.length, removed: removals.length }, 200, origin);
+    }
+
+    if (pathname === '/api/library/replace' && request.method === 'POST') {
+      const body = await readWorkspaceJson(request);
+      const rawLibrary = {
+        items: Array.isArray(body.items) ? body.items : [],
+        collections: Array.isArray(body.collections) ? body.collections : [],
+        relations: Array.isArray(body.relations) ? body.relations : [],
+        settings: body.settings || DEFAULT_LIBRARY_SETTINGS,
+        history: Array.isArray(body.history) ? body.history : [],
+      };
+      const records = recordsFromLibrary(rawLibrary).map(validateRecord);
+      if (records.length > MAX_LIBRARY_RECORDS || records.some((r) => !r)) {
+        return jsonResponse({ error: 'La bibliothèque dépasse la limite de migration ou contient une donnée invalide.' }, 413, origin);
+      }
+      const statements = [
+        env.DB.prepare('DELETE FROM library_records WHERE workspace_id = ?').bind(workspace.id),
+        ...records.map((record) => env.DB.prepare(
+          'INSERT INTO library_records (workspace_id, record_type, record_id, payload_json, updated_at) VALUES (?, ?, ?, ?, ?)',
+        ).bind(workspace.id, record.type, record.id, record.payload, Date.now())),
+      ];
+      await env.DB.batch(statements);
+      await env.DB.prepare('UPDATE workspaces SET updated_at = ? WHERE id = ?').bind(Date.now(), workspace.id).run();
+      return jsonResponse({ ok: true, saved: records.length }, 200, origin);
+    }
+
+    if (pathname === '/api/library' && request.method === 'DELETE') {
+      await env.DB.prepare('DELETE FROM library_records WHERE workspace_id = ?').bind(workspace.id).run();
+      await env.DB.prepare('UPDATE workspaces SET updated_at = ? WHERE id = ?').bind(Date.now(), workspace.id).run();
+      return jsonResponse({ ok: true }, 200, origin);
+    }
+
+    return jsonResponse({ error: 'Endpoint introuvable.' }, 404, origin);
+  } catch (error) {
+    const status = Number.isInteger(error?.statusCode) ? error.statusCode : 500;
+    const message = error instanceof Error ? error.message : 'Erreur de traitement.';
+    return jsonResponse({ error: status >= 500 ? 'Service temporairement indisponible.' : message }, status, origin);
+  }
+}
+
+
 function assetHeaders(response, pathname) {
   const headers = securityHeaders(new Headers(response.headers));
   if (pathname === '/sw.js') {
@@ -138,7 +390,10 @@ export async function fetchHandler(request, env) {
       : jsonResponse({ status: 'ok', service: 'threadlens', version: VERSION }, 200);
   }
   if (url.pathname === '/api/metadata') return handleMetadata(request, env, origin);
-  if (url.pathname.startsWith('/api/')) return jsonResponse({ error: 'Endpoint introuvable.' }, 404);
+  if (url.pathname.startsWith('/api/workspace') || url.pathname.startsWith('/api/library')) {
+    return handleWorkspaceApi(request, env, origin, url.pathname);
+  }
+  if (url.pathname.startsWith('/api/')) return jsonResponse({ error: 'Endpoint introuvable.' }, 404, origin);
 
   if (request.method !== 'GET' && request.method !== 'HEAD') {
     return new Response('Method not allowed', { status: 405, headers: securityHeaders(new Headers({ allow: 'GET, HEAD' })) });
