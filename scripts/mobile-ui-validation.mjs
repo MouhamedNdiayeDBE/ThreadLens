@@ -77,6 +77,7 @@ async function validateViewport(browser, width, height) {
   const errors = [];
   const httpFailures = [];
   let credentials = null;
+  let workspaceDeleted = false;
   page.on('pageerror', (error) => errors.push(error.message));
   page.on('response', async (response) => {
     if (response.status() < 400) return;
@@ -173,15 +174,19 @@ async function validateViewport(browser, width, height) {
     const evidence = path.join(outputDir, 'threadlens-' + width + 'x' + height + '.png');
     await page.screenshot({ path: evidence, fullPage: true });
 
-    await page.evaluate(async (token) => {
-      await fetch('/api/workspace', { method: 'DELETE', headers: { authorization: 'Bearer ' + token } });
+    const deletion = await page.evaluate(async (token) => {
+      const response = await fetch('/api/workspace', { method: 'DELETE', headers: { authorization: 'Bearer ' + token } });
+      const body = await response.text();
       const request = indexedDB.deleteDatabase('threadlens');
       await new Promise((resolve) => {
         request.onsuccess = resolve;
         request.onerror = resolve;
         request.onblocked = resolve;
       });
+      return { status: response.status, body };
     }, credentials.token);
+    assert.equal(deletion.status, 200, 'Staging workspace cleanup must succeed: ' + JSON.stringify(deletion));
+    workspaceDeleted = true;
 
     const fatalHttpFailures = httpFailures.filter((failure) => !(failure.status === 422 && new URL(failure.url).pathname === '/api/metadata'));
     assert.deepEqual(errors, [], 'No uncaught page errors during the mobile flow: ' + errors.join(' | '));
@@ -189,7 +194,7 @@ async function validateViewport(browser, width, height) {
     console.log(JSON.stringify({ viewport: width + 'x' + height, passed: true, dimensions, localStorageLength, evidence }, null, 2));
   } finally {
     await page.screenshot({ path: path.join(outputDir, 'threadlens-' + width + 'x' + height + '-diagnostic.png'), fullPage: true }).catch(() => undefined);
-    if (credentials?.token) {
+    if (credentials?.token && !workspaceDeleted) {
       await page.evaluate(async (token) => {
         try {
           await fetch('/api/workspace', { method: 'DELETE', headers: { authorization: 'Bearer ' + token } });
