@@ -199,12 +199,69 @@ export function addMany(data: { items: SavedItem[]; collections: Collection[]; r
   });
 }
 
-/** Efface toutes les données de l'utilisateur. */
+/** Efface la bibliothèque locale tout en gardant la clé de synchronisation du workspace. */
 export function clearAll(): Promise<void> {
   return transaction([ITEMS, COLLECTIONS, RELATIONS, META], 'readwrite', (tx) => {
     tx.objectStore(ITEMS).clear();
     tx.objectStore(COLLECTIONS).clear();
     tx.objectStore(RELATIONS).clear();
-    tx.objectStore(META).clear();
+    tx.objectStore(META).delete('settings');
+    tx.objectStore(META).delete('searchHistory');
   });
 }
+
+
+export interface WorkspaceCredentials {
+  id: string;
+  token: string;
+}
+
+export interface WorkspaceProfile {
+  id: string;
+  createdAt: number;
+  onboardingCompletedAt: number | null;
+  onboardingFocus: string | null;
+  paywallDismissedUntil: number | null;
+  plusInterestAt: number | null;
+}
+
+export async function getWorkspaceCredentials(): Promise<WorkspaceCredentials | null> {
+  const stored = await transaction([META], 'readonly', (tx) =>
+    wrap(tx.objectStore(META).get('workspaceCredentials') as IDBRequest<WorkspaceCredentials | undefined>),
+  );
+  return stored ?? null;
+}
+
+export function saveWorkspaceCredentials(credentials: WorkspaceCredentials): Promise<void> {
+  return transaction([META], 'readwrite', (tx) => {
+    tx.objectStore(META).put(credentials, 'workspaceCredentials');
+  });
+}
+
+export async function getWorkspaceProfile(): Promise<WorkspaceProfile | null> {
+  const stored = await transaction([META], 'readonly', (tx) =>
+    wrap(tx.objectStore(META).get('workspaceProfile') as IDBRequest<WorkspaceProfile | undefined>),
+  );
+  return stored ?? null;
+}
+
+export function saveWorkspaceProfile(profile: WorkspaceProfile): Promise<void> {
+  return transaction([META], 'readwrite', (tx) => {
+    tx.objectStore(META).put(profile, 'workspaceProfile');
+  });
+}
+
+/** Remplace le cache local sans effacer les identifiants de bibliothèque ni le profil. */
+export function replaceAll(data: StoredLibrary): Promise<void> {
+  return transaction([ITEMS, COLLECTIONS, RELATIONS, META], 'readwrite', (tx) => {
+    tx.objectStore(ITEMS).clear();
+    tx.objectStore(COLLECTIONS).clear();
+    tx.objectStore(RELATIONS).clear();
+    for (const item of data.items) tx.objectStore(ITEMS).put(item);
+    for (const collection of data.collections) tx.objectStore(COLLECTIONS).put(collection);
+    for (const relation of data.relations) tx.objectStore(RELATIONS).put(relation);
+    tx.objectStore(META).put(data.settings, 'settings');
+    tx.objectStore(META).put(data.history, 'searchHistory');
+  });
+}
+
