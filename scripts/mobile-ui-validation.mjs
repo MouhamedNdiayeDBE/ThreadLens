@@ -52,12 +52,15 @@ async function addSevenSeedItems(page, token, viewportWidth) {
       }
     };
   });
-  const response = await page.evaluate(async ({ token, upsert }) => fetch('/api/library/sync', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token },
-    body: JSON.stringify({ upsert, remove: [] })
-  }), { token, upsert });
-  assert.equal(response.ok, true, 'Seed data must be accepted by the staging D1 API');
+  const response = await page.evaluate(async ({ token, upsert }) => {
+    const result = await fetch('/api/library/sync', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token },
+      body: JSON.stringify({ upsert, remove: [] })
+    });
+    return { ok: result.ok, status: result.status, body: await result.text() };
+  }, { token, upsert });
+  assert.equal(response.ok, true, 'Seed data must be accepted by the staging D1 API (HTTP ' + response.status + '): ' + response.body);
 }
 
 async function validateViewport(browser, width, height) {
