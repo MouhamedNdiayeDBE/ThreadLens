@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Icon } from '../components/Icon';
+import { SoftPaywall } from '../components/SoftPaywall';
 import { CONTENT_TYPE_LABELS, PLATFORM_LABELS } from '../models';
 import { formatDate, plural } from '../format';
 import { fold } from '../services/search';
@@ -61,6 +62,8 @@ export function MobileLibrary({ navigate, onAdd }: { navigate: (to: string) => v
           </select>
         </div>
       )}
+
+      <SoftPaywall />
 
       <div className="mobile-results-heading">
         <strong>{query || collectionId !== 'all' ? 'Résultats' : 'Récemment enregistrés'}</strong>
