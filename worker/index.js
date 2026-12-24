@@ -27,7 +27,7 @@ function jsonResponse(value, status, origin = '') {
   }));
   if (origin && ALLOWED_ORIGINS.has(origin)) {
     headers.set('access-control-allow-origin', origin);
-    headers.set('access-control-allow-methods', 'POST, OPTIONS');
+    headers.set('access-control-allow-methods', 'GET, POST, PATCH, DELETE, OPTIONS');
     headers.set('access-control-allow-headers', 'Content-Type, Authorization');
     headers.set('access-control-max-age', '600');
   }
