@@ -259,6 +259,14 @@ async function handleWorkspaceApi(request, env, origin, pathname) {
       return jsonResponse({ profile: workspaceProfile(workspace) }, 200, origin);
     }
 
+    if (pathname === '/api/workspace' && request.method === 'DELETE') {
+      await env.DB.batch([
+        env.DB.prepare('DELETE FROM library_records WHERE workspace_id = ?').bind(workspace.id),
+        env.DB.prepare('DELETE FROM workspaces WHERE id = ?').bind(workspace.id),
+      ]);
+      return jsonResponse({ ok: true }, 200, origin);
+    }
+
     if (pathname === '/api/workspace' && request.method === 'PATCH') {
       const body = await readWorkspaceJson(request);
       const assignments = ['updated_at = ?'];
