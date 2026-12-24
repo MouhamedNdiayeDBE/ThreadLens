@@ -1,6 +1,6 @@
 # ThreadLens 0.2.6
 
-ThreadLens est une bibliothèque personnelle pour enregistrer, annoter, organiser et retrouver des liens. Le stockage de la bibliothèque reste local dans IndexedDB ; le serveur Node sert uniquement le site et l'extraction de métadonnées publiques.
+ThreadLens est une bibliothèque personnelle pour enregistrer, annoter, organiser et retrouver des liens. Cloudflare D1 conserve les espaces et les fiches ; IndexedDB sert de cache local et de file de synchronisation hors connexion. Aucun compte e-mail n'est nécessaire : chaque espace utilise une clé privée dont seule l'empreinte est conservée côté serveur.
 
 ## Développement web
 
@@ -20,7 +20,7 @@ npm run typecheck
 npm run build
 ```
 
-La production utilise Cloudflare Workers Static Assets : `dist/` sert la PWA et `worker/index.js` expose `/healthz` et `POST /api/metadata`. Le domaine personnalisé est `https://threadlens.scholasync.com` (déclaré dans `wrangler.toml`). Le serveur Node `npm start` reste disponible pour le développement et les tests hors Workers ; il n’est pas requis en production. Le service worker `/sw.js` est servi avec `Cache-Control: no-store`.
+La production utilise Cloudflare Workers Static Assets : `dist/` sert la PWA et `worker/index.js` expose `/healthz`, l'extraction `POST /api/metadata` et les API privées de bibliothèque (`/api/workspace`, `/api/library`). Cloudflare D1 (`threadlens-prod`) conserve les espaces anonymes et les contenus. Le schéma est versionné dans `migrations/`. Le domaine personnalisé est `https://threadlens.scholasync.com` (déclaré dans `wrangler.toml`). Le serveur Node `npm start` reste disponible pour le développement et les tests hors Workers ; il n’est pas requis en production. Le service worker `/sw.js` est servi avec `Cache-Control: no-store`.
 
 Pour le client web, la variable `VITE_METADATA_API_BASE_URL` peut être vide (API de même origine) ou pointer vers l'origine de l'API. Pour Android release, le script utilise par défaut `https://threadlens.scholasync.com`.
 
@@ -55,11 +55,11 @@ Le fichier variable Inter n'était pas présent dans l'archive fournie ; quatre 
 
 ## Données et confidentialité
 
-- Les contenus, notes, tags, collections, relations, passages surlignés, préférences et historique restent dans IndexedDB sur l'appareil.
+- Les contenus, notes, tags, collections, relations, passages surlignés, préférences et historique sont sauvegardés dans Cloudflare D1 ; une copie IndexedDB reste disponible pour l'accès local et la synchronisation hors connexion. La clé privée de l'espace reste dans IndexedDB, jamais dans localStorage.
 - Lorsqu'une URL valide est saisie dans le formulaire, une extraction de métadonnées publiques démarre automatiquement après environ 500 ms. L'URL et la plateforme sont envoyées en HTTPS à l'API ThreadLens.
 - Les aperçus d'image sont chargés directement depuis leur hébergeur lorsque l'utilisateur les affiche.
 - Pas de compte, publicité ou analytics tiers dans le code fourni.
-- `public/sw.js` est l’unique source du service worker (Vite le copie depuis `public/`) : il pré-cache la coque de l’application et les pages légales, puis met en cache les ressources locales consultées. Il ne traite jamais `/api/*`, `/healthz`, `/sw.js`, les requêtes avec paramètres ni les requêtes inter-origines. L’extraction des métadonnées reste en ligne.
+- `public/sw.js` est l’unique source du service worker (Vite le copie depuis `public/`) : il pré-cache la coque de l’application et les pages légales, puis met en cache les ressources locales consultées. Il ne traite jamais `/api/*`, `/healthz`, `/sw.js`, les requêtes avec paramètres ni les requêtes inter-origines. Les modifications hors connexion sont mises en file dans IndexedDB et synchronisées au retour du réseau.
 - Les pages `/privacy` et `/support` et le service worker sont servis depuis `public/`.
 
 ## Déploiement Cloudflare
