@@ -1,4 +1,5 @@
 name: ThreadLens mobile validation (staging only)
+# Triggered only by feature-branch pushes; this workflow never deploys to production.
 
 on:
   push:
