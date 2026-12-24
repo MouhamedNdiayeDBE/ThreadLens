@@ -6,6 +6,7 @@ CREATE TABLE IF NOT EXISTS workspace_subscriptions (
   plan TEXT NOT NULL CHECK (plan IN ('plus', 'pro')),
   product_id TEXT NOT NULL,
   purchase_token_hash TEXT NOT NULL UNIQUE,
+  purchase_token_encrypted TEXT NOT NULL,
   subscription_state TEXT NOT NULL,
   expires_at_ms INTEGER NOT NULL,
   auto_renewing INTEGER NOT NULL DEFAULT 0,
