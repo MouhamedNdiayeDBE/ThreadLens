@@ -62,6 +62,9 @@ jobs:
           VITE_METADATA_API_BASE_URL: https://threadlens.scholasync.com
         run: npm run build
 
+      - name: Appliquer les migrations D1 distantes
+        run: npx --yes wrangler@4 d1 migrations apply threadlens-prod --remote --config wrangler.toml
+
       - name: Déployer Worker + assets et rattacher le domaine personnalisé
         run: npx --yes wrangler@4 deploy --config wrangler.toml
 
