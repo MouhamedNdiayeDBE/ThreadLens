@@ -51,6 +51,7 @@ export function WorkspaceAccessCard() {
     try {
       const result = await accessWorkspace(token);
       await db.saveWorkspaceCredentials(result.credentials);
+      await db.saveSyncQueue({ upsert: [], remove: [] });
       const [profile, library] = await Promise.all([
         loadWorkspaceProfile(result.credentials),
         loadCloudLibrary(result.credentials),
