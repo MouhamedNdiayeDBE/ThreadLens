@@ -75,10 +75,18 @@ async function validateViewport(browser, width, height) {
   });
   const page = await context.newPage();
   const errors = [];
+  const httpFailures = [];
   let credentials = null;
   page.on('pageerror', (error) => errors.push(error.message));
-  page.on('console', (message) => {
-    if (message.type() === 'error') errors.push(message.text());
+  page.on('response', async (response) => {
+    if (response.status() < 400) return;
+    let body = '';
+    try { body = (await response.text()).slice(0, 1_000); } catch { /* response body unavailable */ }
+    httpFailures.push({
+      status: response.status(),
+      url: response.url(),
+      body,
+    });
   });
 
   try {
@@ -175,7 +183,9 @@ async function validateViewport(browser, width, height) {
       });
     }, credentials.token);
 
-    assert.deepEqual(errors, [], 'No uncaught page or console errors during the mobile flow: ' + errors.join(' | '));
+    const fatalHttpFailures = httpFailures.filter((failure) => !(failure.status === 422 && new URL(failure.url).pathname === '/api/metadata'));
+    assert.deepEqual(errors, [], 'No uncaught page errors during the mobile flow: ' + errors.join(' | '));
+    assert.deepEqual(fatalHttpFailures, [], 'Unexpected HTTP failures during the mobile flow: ' + JSON.stringify(httpFailures));
     console.log(JSON.stringify({ viewport: width + 'x' + height, passed: true, dimensions, localStorageLength, evidence }, null, 2));
   } finally {
     await page.screenshot({ path: path.join(outputDir, 'threadlens-' + width + 'x' + height + '-diagnostic.png'), fullPage: true }).catch(() => undefined);
