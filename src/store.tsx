@@ -22,7 +22,7 @@ import {
   loadWorkspaceProfile,
   replaceCloudLibrary,
   syncCloudRecords,
-  deleteCloudLibrary,
+  deleteCloudWorkspace,
   updateWorkspaceProfile,
   type CloudLibrary,
   type CloudRecord,
@@ -511,17 +511,34 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       },
 
       async deleteAllData() {
+        const previous = ref.current;
         update({ items: [], collections: [], relations: [], history: [], settings: DEFAULT_SETTINGS });
+        const credentials = credentialsRef.current;
+        try {
+          if (credentials) await deleteCloudWorkspace(credentials);
+        } catch (error) {
+          const message = error instanceof Error ? error.message : 'Erreur inconnue';
+          update({ ...previous, storageError: 'Suppression non confirmée : le serveur n’a pas pu effacer cette bibliothèque. Réessaie lorsque le réseau sera disponible. ' + message });
+          return;
+        }
+
         try {
           await db.clearAll();
           pendingSyncRef.current = { upsert: [], remove: [] };
-          const credentials = credentialsRef.current;
-          if (credentials) await deleteCloudLibrary(credentials);
-          await db.saveSyncQueue(pendingSyncRef.current);
-          update({ storageError: null });
+          credentialsRef.current = null;
+          const created = await createWorkspace();
+          credentialsRef.current = created.credentials;
+          await db.saveWorkspaceCredentials(created.credentials);
+          await db.saveWorkspaceProfile(created.profile);
+          update({
+            items: [], collections: [], relations: [], history: [], settings: DEFAULT_SETTINGS,
+            ...profileFields(created.profile), storageError: null,
+          });
         } catch (error) {
           const message = error instanceof Error ? error.message : 'Erreur inconnue';
-          update({ storageError: 'Suppression locale effectuée, mais la suppression cloud doit être réessayée : ' + message });
+          update({ items: [], collections: [], relations: [], history: [], settings: DEFAULT_SETTINGS,
+            onboardingCompletedAt: null, onboardingFocus: null, paywallDismissedUntil: null, plusInterestAt: null,
+            storageError: 'La bibliothèque a été supprimée du serveur, mais la préparation du nouvel espace est en attente. Recharge la page lorsque le réseau sera disponible. ' + message });
         }
       },
 
