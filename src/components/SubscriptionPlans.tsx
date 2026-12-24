@@ -165,7 +165,7 @@ export function SubscriptionPlans() {
               : 'Valable jusqu’au ' + (activeUntil ?? '—') + (billing.autoRenewing ? ' · renouvellement automatique' : ' · renouvellement non confirmé')}
           </span>
         </div>
-        <span className="subscription-current-icon"><Icon name={currentPlan === 'pro' ? 'crown' : currentPlan === 'plus' ? 'sparkles' : 'bookmark'} size={20} /></span>
+        <span className="subscription-current-icon"><Icon name={currentPlan === 'pro' ? 'folder' : currentPlan === 'plus' ? 'check' : 'bookmark'} size={20} /></span>
       </div>
 
       <div className="subscription-usage" aria-label="Utilisation des quotas">

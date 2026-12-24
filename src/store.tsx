@@ -250,7 +250,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         credentialsRef.current = credentials;
 
         profile = await loadWorkspaceProfile(credentials);
-        let billing = { ...DEFAULT_BILLING_STATUS };
+        let billing: BillingStatus = { ...DEFAULT_BILLING_STATUS };
         try { billing = await loadBillingStatus(credentials); } catch { /* Keep the free/offline fallback until the billing API is reachable. */ }
         const remote = await loadCloudLibrary(credentials);
         const localLibrary = asCloudLibrary(local);
