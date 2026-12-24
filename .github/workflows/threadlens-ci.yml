@@ -1,0 +1,51 @@
+name: ThreadLens CI
+
+on:
+  push:
+    branches:
+      - feat/threadlens-d1-mobile-onboarding
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: threadlens-ci-\${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Tests, types et build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@v4
+
+      - name: Installer Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Vérifier le lockfile et installer les dépendances
+        run: |
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          npm run verify:lockfile
+          npm ci --no-audit --no-fund
+
+      - name: Tests serveur et Worker
+        run: npm run test:server
+
+      - name: Tests interface et services
+        run: npm test
+
+      - name: Vérifier TypeScript
+        run: npm run typecheck
+
+      - name: Construire la PWA
+        env:
+          VITE_METADATA_API_BASE_URL: https://threadlens.scholasync.com
+        run: npm run build

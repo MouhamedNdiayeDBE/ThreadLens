@@ -99,6 +99,68 @@ const PATHS = {
       <circle cx="15" cy="7.5" r="1" />
     </>
   ),
+
+  'book-open': (
+    <>
+      <path d="M3 5.5A2.5 2.5 0 0 1 5.5 3H12v17H5.5A2.5 2.5 0 0 0 3 22z" />
+      <path d="M21 5.5A2.5 2.5 0 0 0 18.5 3H12v17h6.5A2.5 2.5 0 0 1 21 22z" />
+    </>
+  ),
+  radar: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <circle cx="12" cy="12" r="5" />
+      <path d="m12 12 6-6M12 3v2M21 12h-2" />
+    </>
+  ),
+  layers: (
+    <>
+      <path d="m12 3 9 5-9 5-9-5z" />
+      <path d="m3 12 9 5 9-5M3 16l9 5 9-5" />
+    </>
+  ),
+  sparkles: (
+    <>
+      <path d="m12 3 1.5 5.5L19 10l-5.5 1.5L12 17l-1.5-5.5L5 10l5.5-1.5z" />
+      <path d="m19 16 .7 2.3L22 19l-2.3.7L19 22l-.7-2.3L16 19l2.3-.7z" />
+    </>
+  ),
+  check: <path d="m5 12 4 4L19 6" />,
+  'arrow-right': <path d="M5 12h14M13 6l6 6-6 6" />,
+  'shield-alert': (
+    <>
+      <path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11z" />
+      <path d="M12 8v5M12 17h.01" />
+    </>
+  ),
+  eye: (
+    <>
+      <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" />
+      <circle cx="12" cy="12" r="3" />
+    </>
+  ),
+  'eye-off': (
+    <>
+      <path d="m3 3 18 18M10.6 10.6a2 2 0 0 0 2.8 2.8" />
+      <path d="M9.9 5.2A11 11 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-4 4.8M6.2 6.2C3.5 8 2 12 2 12s3.5 7 10 7c1.3 0 2.5-.3 3.6-.8" />
+    </>
+  ),
+  copy: (
+    <>
+      <rect x="8" y="8" width="13" height="13" rx="2" />
+      <path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3" />
+    </>
+  ),
+  cloud: <path d="M6.5 19H18a4 4 0 0 0 .5-8A6.5 6.5 0 0 0 6 9a5 5 0 0 0 .5 10z" />,
+  'cloud-off': (
+    <>
+      <path d="m3 3 18 18M6 7.2A6.5 6.5 0 0 1 18.5 11 4 4 0 0 1 18 19H9" />
+      <path d="M3.5 11.5A5 5 0 0 0 6 20h2" />
+    </>
+  ),
+  'chevron-right': <path d="m9 18 6-6-6-6" />,
+  x: <path d="m18 6-12 12M6 6l12 12" />,
+
 } satisfies Record<string, ReactNode>;
 
 export type IconName = keyof typeof PATHS;
