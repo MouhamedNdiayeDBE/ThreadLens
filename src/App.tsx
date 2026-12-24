@@ -5,6 +5,11 @@ import { App as CapacitorApp } from '@capacitor/app';
 import { IncomingShare } from './integrations/capacitor';
 import { parseUserUrl } from './services/url';
 import { ItemFormModal } from './components/ItemFormModal';
+import { Onboarding } from './components/Onboarding';
+import { SoftPaywall } from './components/SoftPaywall';
+import { WorkspaceAccessCard } from './components/WorkspaceAccessCard';
+import { MobileLibrary } from './mobile/MobileLibrary';
+import { MobileShell } from './mobile/MobileShell';
 import type { Theme } from './models';
 import { useRoute } from './router';
 import { LibraryProvider, useLibrary } from './store';
@@ -49,9 +54,26 @@ function isTypingTarget(target: EventTarget | null): boolean {
 
 function Shell() {
   const route = useRoute();
-  const { ready, storageError, settings, updateSettings } = useLibrary();
+  const {
+    ready,
+    storageError,
+    settings,
+    updateSettings,
+    items,
+    onboardingCompletedAt,
+    completeOnboarding,
+  } = useLibrary();
+  const [isMobile, setIsMobile] = useState(() => window.matchMedia('(max-width: 760px)').matches);
   const [adding, setAdding] = useState<{ url: string } | null>(null);
   const lastSharedUrl = useRef<{ url: string; at: number } | null>(null);
+
+  useEffect(() => {
+    const media = window.matchMedia('(max-width: 760px)');
+    const updateLayout = (event: MediaQueryListEvent) => setIsMobile(event.matches);
+    setIsMobile(media.matches);
+    media.addEventListener('change', updateLayout);
+    return () => media.removeEventListener('change', updateLayout);
+  }, []);
 
   const section = route.segments[0] ?? 'library';
   const activeKey = section === 'item' || section === 'dashboard' || section === 'search' ? 'library' : section;
@@ -144,6 +166,10 @@ function Shell() {
     return <div className="loading" role="status">Chargement de ta bibliothèque…</div>;
   }
 
+  if (!onboardingCompletedAt) {
+    return <Onboarding onComplete={completeOnboarding} />;
+  }
+
   const openAdd = (url = '') => setAdding({ url });
 
   function cycleTheme() {
@@ -156,7 +182,7 @@ function Shell() {
   let view;
   switch (section) {
     case 'settings':
-      view = <Settings />;
+      view = <><Settings /><WorkspaceAccessCard /></>;
       break;
     case 'collections':
       view = <Collections selectedId={route.segments[1]} navigate={route.navigate} />;
@@ -176,9 +202,21 @@ function Shell() {
     case 'dashboard':
     case 'library':
     default:
-      // Les anciennes URL restent compatibles, mais la bibliothèque est l'écran d'accueil.
-      view = <Library onAdd={() => openAdd()} navigate={route.navigate} />;
+      // Les anciennes URL restent compatibles ; le mobile dispose d'une bibliothèque dédiée.
+      view = isMobile
+        ? <MobileLibrary onAdd={() => openAdd()} navigate={route.navigate} />
+        : <Library onAdd={() => openAdd()} navigate={route.navigate} />;
       break;
+  }
+
+  if (isMobile) {
+    return (
+      <MobileShell section={section} navigate={route.navigate} onAdd={() => openAdd()} storageError={storageError}>
+        {view}
+        {isPrimaryLibrary && <SoftPaywall />}
+        {adding && <ItemFormModal key={adding.url} initialUrl={adding.url} onClose={() => setAdding(null)} onSaved={() => setAdding(null)} />}
+      </MobileShell>
+    );
   }
 
   return (
@@ -215,8 +253,8 @@ function Shell() {
           <div className="sidebar-storage-card" aria-label="Informations de stockage et de confidentialité">
             <span className="storage-flash"><Icon name="lock" size={16} /></span>
             <div>
-              <strong>Stockage local</strong>
-              <span>Les contenus et les notes restent sur cet appareil. L’adresse du lien est transmise pour récupérer ses informations publiques.</span>
+              <strong>Sauvegarde ThreadLens</strong>
+              <span>Ta bibliothèque est conservée dans un espace privé. Une clé permet de la retrouver sur un autre appareil.</span>
             </div>
           </div>
           <nav className="sidebar-legal-links" aria-label="Informations légales">
@@ -230,6 +268,7 @@ function Shell() {
         <main id="main" className={mainClass}>
           {storageError && <div className="notice warn banner" role="alert">{storageError}</div>}
           {view}
+          {isPrimaryLibrary && <SoftPaywall />}
         </main>
       </div>
 
