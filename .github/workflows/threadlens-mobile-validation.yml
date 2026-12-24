@@ -10,8 +10,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: threadlens-mobile-qa-staging
-  cancel-in-progress: false
+  group: threadlens-mobile-qa-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   CLOUDFLARE_ACCOUNT_ID: d7fdb76575ab4fbc507cfd4d0e7859e9
