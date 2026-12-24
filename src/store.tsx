@@ -359,7 +359,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         if (!existing) return;
         const next = { ...existing, ...patch, updatedAt: Date.now() };
         update({ items: ref.current.items.map((i) => (i.id === id ? next : i)) });
-        await persist(() => db.saveItem(next));
+        await persist(() => db.saveItem(next), { upsert: [{ type: 'item', id: next.id, data: next }] });
       },
 
       async deleteItem(id) {
@@ -406,7 +406,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         if (!existing) return;
         const next = { ...existing, favorite: !existing.favorite };
         update({ collections: ref.current.collections.map((c) => (c.id === id ? next : c)) });
-        void persist(() => db.saveCollection(next));
+        void persist(() => db.saveCollection(next), { upsert: [{ type: 'collection', id: next.id, data: next }] });
       },
 
       deleteCollection(id) {
