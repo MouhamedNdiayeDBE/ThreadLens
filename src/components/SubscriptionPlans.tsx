@@ -129,6 +129,40 @@ export function SubscriptionPlans() {
       }
       const { NativePurchases, PURCHASE_TYPE } = await import('@capgo/native-purchases');
       await NativePurchases.configure({ autoFinishTransactions: false });
+
+      let replacement: {
+        oldPurchaseToken?: string;
+        oldProductIdentifier?: string;
+        replacementMode?: 'CHARGE_PRORATED_PRICE' | 'DEFERRED';
+      } = {};
+
+      if (currentPlan !== 'free') {
+        const support = await NativePurchases.isSubscriptionReplacementSupported();
+        if (!support.supported) {
+          throw new Error('Cette version de Google Play Billing ne permet pas encore de changer de formule. Mets l’application à jour ou gère ton abonnement dans Google Play.');
+        }
+
+        const currentProductId = currentPlan === 'plus' ? 'threadlens_plus' : 'threadlens_pro';
+        const { purchases } = await NativePurchases.getPurchases({
+          productType: PURCHASE_TYPE.SUBS,
+          appAccountToken: credentials.id,
+          onlyCurrentEntitlements: true,
+        });
+        const currentPurchase = purchases.find((purchase) =>
+          purchase.productIdentifier === currentProductId && Boolean(purchase.purchaseToken),
+        );
+        if (!currentPurchase?.purchaseToken) {
+          throw new Error('Abonnement Google Play introuvable. Restaure d’abord tes achats avant de changer de formule.');
+        }
+
+        const isUpgrade = PLAN_LIMITS[plan.id].items > PLAN_LIMITS[currentPlan].items;
+        replacement = {
+          oldPurchaseToken: currentPurchase.purchaseToken,
+          oldProductIdentifier: currentProductId,
+          replacementMode: isUpgrade ? 'CHARGE_PRORATED_PRICE' : 'DEFERRED',
+        };
+      }
+
       const result = await NativePurchases.purchaseProduct({
         productIdentifier: plan.productId,
         planIdentifier: selectedOffer.basePlanId,
@@ -137,6 +171,7 @@ export function SubscriptionPlans() {
         appAccountToken: credentials.id,
         quantity: 1,
         autoAcknowledgePurchases: false,
+        ...replacement,
       });
       if (!result.purchaseToken) throw new Error('Google Play n’a pas fourni de jeton d’achat vérifiable.');
       await verifyTransaction(plan.productId, result.purchaseToken);
