@@ -45,7 +45,8 @@ export function Onboarding({
       <section className="onboarding-shell">
         <header className="onboarding-topbar">
           <a className="onboarding-brand" href="#/library" aria-label="ThreadLens">
-            <img src="/assets/threadlens-logo-option-2-024.png" alt="ThreadLens" />
+            <img src="/assets/threadlens-play-icon-512.png" alt="" />
+            <span className="onboarding-brand-wordmark">Thread<span>Lens</span></span>
           </a>
           <span className="onboarding-topnote"><span /> Ta mémoire personnelle du web</span>
         </header>
