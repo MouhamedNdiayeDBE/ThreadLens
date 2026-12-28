@@ -147,7 +147,7 @@ async function validateViewport(browser, width, height) {
     await page.getByText('POUR LES BIBLIOTHÈQUES QUI GRANDISSENT').waitFor({ timeout: 10_000 });
     const paywallButton = page.getByRole('button', { name: /Comparer les formules/ });
     const paywallGeometry = await page.evaluate(() => {
-      const button = [...document.querySelectorAll('.soft-paywall button')].find((node) => node.textContent?.includes('Voir les formules'));
+      const button = [...document.querySelectorAll('.soft-paywall button')].find((node) => node.textContent?.includes('Comparer les formules'));
       const nav = document.querySelector('.mobile-bottom-nav');
       if (!button || !nav) return null;
       const buttonRect = button.getBoundingClientRect();

@@ -212,7 +212,6 @@ function Shell() {
     return (
       <MobileShell section={section} navigate={route.navigate} onAdd={() => openAdd()} storageError={storageError}>
         {view}
-        {isPrimaryLibrary && <SoftPaywall />}
         {adding && <ItemFormModal key={adding.url} initialUrl={adding.url} onClose={() => setAdding(null)} onSaved={() => setAdding(null)} />}
       </MobileShell>
     );
