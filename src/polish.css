@@ -396,8 +396,8 @@ button, a { -webkit-tap-highlight-color: transparent; }
     padding: 16px 15px 10px;
   }
   .onboarding-brand img {
-    width: 31px;
-    max-width: none;
+    width: 132px;
+    max-width: 58vw;
   }
   .onboarding-brand {
     margin-bottom: 12px;

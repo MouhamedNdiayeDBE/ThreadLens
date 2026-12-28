@@ -98,6 +98,7 @@ async function validateViewport(browser, width, height) {
     await page.getByRole('button', { name: /Apprendre/ }).tap();
     await page.getByRole('button', { name: /Continuer/ }).tap();
     await page.getByText('Enregistre. Ajoute ton contexte. Retrouve.').waitFor();
+    await page.screenshot({ path: path.join(outputDir, 'threadlens-' + width + 'x' + height + '-onboarding-step2.png'), fullPage: true });
     await page.getByRole('button', { name: /Ouvrir ma bibliothèque/ }).tap();
     await page.getByRole('heading', { name: 'Bibliothèque' }).waitFor({ timeout: 20_000 });
     credentials = await readWorkspaceCredentials(page);
@@ -155,6 +156,7 @@ async function validateViewport(browser, width, height) {
       return { buttonBottom: buttonRect.bottom, navTop: navRect.top, fullyAboveNavigation: buttonRect.bottom <= navRect.top };
     });
     assert.ok(paywallGeometry?.fullyAboveNavigation, 'The subscription action must remain above the fixed bottom navigation: ' + JSON.stringify(paywallGeometry));
+    await page.screenshot({ path: path.join(outputDir, 'threadlens-' + width + 'x' + height + '-paywall.png'), fullPage: true });
     await paywallButton.tap();
     await page.getByRole('heading', { name: 'Abonnements ThreadLens' }).waitFor();
     await page.getByText('1,99 $US', { exact: true }).waitFor();
