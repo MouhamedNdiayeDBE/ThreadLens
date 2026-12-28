@@ -6,6 +6,7 @@ on:
     branches:
       - feat/threadlens-d1-mobile-onboarding
       - feat/threadlens-subscription-tiers
+      - feat/threadlens-experience-polish
   workflow_dispatch:
 
 permissions:

@@ -94,10 +94,11 @@ async function validateViewport(browser, width, height) {
     const response = await page.goto(baseUrl, { waitUntil: 'networkidle', timeout: 60_000 });
     assert.equal(response?.status(), 200, 'Staging web app must load');
     await page.getByRole('heading', { name: 'Qu’aimerais-tu retrouver plus facilement ?' }).waitFor({ timeout: 20_000 });
-    await page.getByRole('button', { name: /Apprendre & réviser/ }).tap();
+    await page.screenshot({ path: path.join(outputDir, 'threadlens-' + width + 'x' + height + '-onboarding.png'), fullPage: true });
+    await page.getByRole('button', { name: /Apprendre/ }).tap();
     await page.getByRole('button', { name: /Continuer/ }).tap();
     await page.getByText('Enregistre. Ajoute ton contexte. Retrouve.').waitFor();
-    await page.getByRole('button', { name: /Entrer dans ma bibliothèque/ }).tap();
+    await page.getByRole('button', { name: /Ouvrir ma bibliothèque/ }).tap();
     await page.getByRole('heading', { name: 'Bibliothèque' }).waitFor({ timeout: 20_000 });
     credentials = await readWorkspaceCredentials(page);
     assert.ok(credentials?.token && credentials.token.length === 64, 'A private 256-bit workspace token must exist in IndexedDB');
@@ -143,8 +144,8 @@ async function validateViewport(browser, width, height) {
     await page.getByRole('heading', { name: 'Bibliothèque' }).waitFor();
     await page.reload({ waitUntil: 'networkidle' });
     await page.getByRole('heading', { name: 'Bibliothèque' }).waitFor();
-    await page.getByText('DEUX FORMULES · BIENTÔT DISPONIBLES').waitFor({ timeout: 10_000 });
-    const paywallButton = page.getByRole('button', { name: /Voir les formules/ });
+    await page.getByText('POUR LES BIBLIOTHÈQUES QUI GRANDISSENT').waitFor({ timeout: 10_000 });
+    const paywallButton = page.getByRole('button', { name: /Comparer les formules/ });
     const paywallGeometry = await page.evaluate(() => {
       const button = [...document.querySelectorAll('.soft-paywall button')].find((node) => node.textContent?.includes('Voir les formules'));
       const nav = document.querySelector('.mobile-bottom-nav');
