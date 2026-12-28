@@ -101,6 +101,8 @@ async function validateViewport(browser, width, height) {
       await page.getByRole('button', { name: /Ajouter mon premier lien/ }).tap();
       await page.getByRole('heading', { name: 'Ajouter un lien' }).waitFor({ timeout: 15_000 });
       assert.equal(await page.getByLabel('Lien *').inputValue(), firstLink, 'The first link should flow directly into the real capture form');
+      await page.getByRole('button', { name: 'Annuler' }).tap();
+      await page.locator('dialog[open]').waitFor({ state: 'detached', timeout: 10_000 });
     } else {
       await page.getByRole('button', { name: /Explorer ma bibliothèque/ }).tap();
     }
