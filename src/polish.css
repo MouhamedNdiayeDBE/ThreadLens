@@ -314,3 +314,149 @@ button, a { -webkit-tap-highlight-color: transparent; }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]):not([data-theme="color"]) .button.primary { color: #21162f; }
 }
+
+
+/* Mobile onboarding: prevent flex shrink from clipping the story header.
+   Keep the first-use flow short enough for common phone heights. */
+@media (max-width: 740px) {
+  .onboarding-screen {
+    display: block;
+    overflow-x: hidden;
+    overflow-y: auto;
+    padding: 8px;
+  }
+  .onboarding-layout {
+    display: flex;
+    width: 100%;
+    height: auto;
+    min-height: 0;
+    flex-direction: column;
+    align-items: stretch;
+    overflow: visible;
+    margin: 0 auto;
+  }
+  .onboarding-story {
+    flex: 0 0 auto;
+    min-height: 0;
+    overflow: visible;
+    padding: 18px 18px 12px;
+  }
+  .onboarding-brand {
+    margin-bottom: 14px;
+  }
+  .onboarding-story h1 {
+    max-width: 20ch;
+    font-size: clamp(1.65rem, 7.3vw, 2.2rem);
+  }
+  .onboarding-story-copy > p:last-child,
+  .onboarding-preview,
+  .onboarding-story-footer {
+    display: none;
+  }
+  .onboarding-panel {
+    flex: 0 0 auto;
+    min-height: 0;
+    padding: 18px 18px 16px;
+  }
+  .onboarding-progress {
+    margin: 10px 0 17px;
+  }
+  .onboarding-panel-heading {
+    margin-bottom: 11px;
+  }
+  .onboarding-panel-heading h2 {
+    font-size: clamp(1.32rem, 6vw, 1.55rem);
+  }
+  .onboarding-focus-list {
+    gap: 6px;
+  }
+  .onboarding-focus-option {
+    min-height: 54px;
+    padding: 7px 9px;
+  }
+  .onboarding-option-icon {
+    width: 34px;
+    height: 34px;
+  }
+  .onboarding-panel-footer {
+    padding-top: 13px;
+  }
+  .onboarding-panel-legal {
+    margin-top: 8px;
+  }
+}
+@media (max-width: 390px) {
+  .onboarding-screen {
+    padding: 6px;
+  }
+  .onboarding-layout {
+    border-radius: 18px;
+  }
+  .onboarding-story {
+    padding: 16px 15px 10px;
+  }
+  .onboarding-brand img {
+    width: 31px;
+    max-width: none;
+  }
+  .onboarding-brand {
+    margin-bottom: 12px;
+  }
+  .onboarding-story h1 {
+    max-width: 21ch;
+    font-size: 1.68rem;
+  }
+  .onboarding-panel {
+    padding: 16px 14px 13px;
+  }
+  .onboarding-progress {
+    margin-bottom: 14px;
+  }
+  .onboarding-focus-option {
+    min-height: 52px;
+  }
+  .onboarding-option-copy strong {
+    font-size: .77rem;
+  }
+  .onboarding-option-copy small {
+    font-size: .65rem;
+  }
+  .onboarding-panel-footer {
+    padding-top: 11px;
+  }
+  .onboarding-panel-legal {
+    font-size: .58rem;
+  }
+}
+
+/* A wordmark designed for both light and dark mobile surfaces. */
+.mobile-header .mobile-brand {
+  display: inline-flex;
+  min-width: 0;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 9px;
+  color: var(--text);
+  text-decoration: none;
+}
+.mobile-header .mobile-brand img {
+  display: block;
+  width: 35px;
+  max-width: none;
+  height: 35px;
+  flex: none;
+  border-radius: 10px;
+}
+.mobile-brand-wordmark {
+  display: inline-flex;
+  align-items: baseline;
+  white-space: nowrap;
+  color: var(--text);
+  font-size: 1rem;
+  font-weight: 800;
+  letter-spacing: -.055em;
+  line-height: 1;
+}
+.mobile-brand-wordmark span:last-child {
+  color: var(--accent);
+}
