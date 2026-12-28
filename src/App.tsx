@@ -166,7 +166,14 @@ function Shell() {
   }
 
   if (!onboardingCompletedAt) {
-    return <Onboarding onComplete={completeOnboarding} />;
+    return (
+      <Onboarding
+        onComplete={async (destination, initialUrl) => {
+          await completeOnboarding('personnel');
+          if (destination === 'capture') setAdding({ url: initialUrl ?? '' });
+        }}
+      />
+    );
   }
 
   const openAdd = (url = '') => setAdding({ url });
