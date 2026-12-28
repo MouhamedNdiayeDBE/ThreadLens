@@ -93,13 +93,17 @@ async function validateViewport(browser, width, height) {
   try {
     const response = await page.goto(baseUrl, { waitUntil: 'networkidle', timeout: 60_000 });
     assert.equal(response?.status(), 200, 'Staging web app must load');
-    await page.getByRole('heading', { name: 'Qu’aimerais-tu retrouver plus facilement ?' }).waitFor({ timeout: 20_000 });
+    await page.getByRole('heading', { name: 'Les bonnes trouvailles méritent d’être retrouvées.' }).waitFor({ timeout: 20_000 });
     await page.screenshot({ path: path.join(outputDir, 'threadlens-' + width + 'x' + height + '-onboarding.png'), fullPage: true });
-    await page.getByRole('button', { name: /Apprendre/ }).tap();
-    await page.getByRole('button', { name: /Continuer/ }).tap();
-    await page.getByText('Enregistre. Ajoute ton contexte. Retrouve.').waitFor();
-    await page.screenshot({ path: path.join(outputDir, 'threadlens-' + width + 'x' + height + '-onboarding-step2.png'), fullPage: true });
-    await page.getByRole('button', { name: /Ouvrir ma bibliothèque/ }).tap();
+    if (width === 360) {
+      const firstLink = 'https://example.com/threadlens-first-save-' + width;
+      await page.locator('#onboarding-url').fill(firstLink);
+      await page.getByRole('button', { name: /Ajouter mon premier lien/ }).tap();
+      await page.getByRole('heading', { name: 'Ajouter un lien' }).waitFor({ timeout: 15_000 });
+      assert.equal(await page.getByLabel('Lien *').inputValue(), firstLink, 'The first link should flow directly into the real capture form');
+    } else {
+      await page.getByRole('button', { name: /Explorer ma bibliothèque/ }).tap();
+    }
     await page.getByRole('heading', { name: 'Bibliothèque' }).waitFor({ timeout: 20_000 });
     credentials = await readWorkspaceCredentials(page);
     assert.ok(credentials?.token && credentials.token.length === 64, 'A private 256-bit workspace token must exist in IndexedDB');
