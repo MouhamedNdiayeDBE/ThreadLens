@@ -501,15 +501,29 @@ button, a { -webkit-tap-highlight-color: transparent; }
   display: inline-flex;
   width: fit-content;
   align-items: center;
+  gap: 10px;
   margin: 0;
+  color: var(--text);
   text-decoration: none;
 }
 .onboarding-brand img {
   display: block;
-  width: 150px;
-  max-width: 48vw;
-  height: auto;
+  width: 34px;
+  height: 34px;
+  flex: none;
+  border-radius: 10px;
 }
+.onboarding-brand-wordmark {
+  display: inline-flex;
+  align-items: baseline;
+  white-space: nowrap;
+  color: var(--text);
+  font-size: 1.03rem;
+  font-weight: 820;
+  letter-spacing: -.06em;
+  line-height: 1;
+}
+.onboarding-brand-wordmark span { color: var(--accent); }
 .onboarding-topnote {
   display: inline-flex;
   align-items: center;
@@ -935,7 +949,7 @@ button, a { -webkit-tap-highlight-color: transparent; }
   }
   .onboarding-shell { width: 100%; border-radius: 20px; }
   .onboarding-topbar { min-height: 51px; padding: 8px 16px; }
-  .onboarding-brand img { width: 126px; max-width: 56vw; }
+  .onboarding-brand img { width: 32px; height: 32px; }
   .onboarding-topnote { display: none; }
   .onboarding-content {
     display: flex;
