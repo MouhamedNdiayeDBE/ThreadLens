@@ -93,11 +93,19 @@ async function validateViewport(browser, width, height) {
   try {
     const response = await page.goto(baseUrl, { waitUntil: 'networkidle', timeout: 60_000 });
     assert.equal(response?.status(), 200, 'Staging web app must load');
-    await page.getByRole('heading', { name: 'Qu’aimerais-tu retrouver plus facilement ?' }).waitFor({ timeout: 20_000 });
-    await page.getByRole('button', { name: /Apprendre & réviser/ }).tap();
-    await page.getByRole('button', { name: /Continuer/ }).tap();
-    await page.getByText('Enregistre. Ajoute ton contexte. Retrouve.').waitFor();
-    await page.getByRole('button', { name: /Entrer dans ma bibliothèque/ }).tap();
+    await page.getByRole('heading', { name: 'Les bonnes trouvailles méritent d’être retrouvées.' }).waitFor({ timeout: 20_000 });
+    await page.screenshot({ path: path.join(outputDir, 'threadlens-' + width + 'x' + height + '-onboarding.png'), fullPage: true });
+    if (width === 360) {
+      const firstLink = 'https://example.com/threadlens-first-save-' + width;
+      await page.locator('#onboarding-url').fill(firstLink);
+      await page.getByRole('button', { name: /Ajouter mon premier lien/ }).tap();
+      await page.getByRole('heading', { name: 'Ajouter un lien' }).waitFor({ timeout: 15_000 });
+      assert.equal(await page.getByLabel('Lien *').inputValue(), firstLink, 'The first link should flow directly into the real capture form');
+      await page.getByRole('button', { name: 'Annuler' }).tap();
+      await page.locator('dialog[open]').waitFor({ state: 'detached', timeout: 10_000 });
+    } else {
+      await page.getByRole('button', { name: /Explorer ma bibliothèque/ }).tap();
+    }
     await page.getByRole('heading', { name: 'Bibliothèque' }).waitFor({ timeout: 20_000 });
     credentials = await readWorkspaceCredentials(page);
     assert.ok(credentials?.token && credentials.token.length === 64, 'A private 256-bit workspace token must exist in IndexedDB');
@@ -143,10 +151,10 @@ async function validateViewport(browser, width, height) {
     await page.getByRole('heading', { name: 'Bibliothèque' }).waitFor();
     await page.reload({ waitUntil: 'networkidle' });
     await page.getByRole('heading', { name: 'Bibliothèque' }).waitFor();
-    await page.getByText('DEUX FORMULES · BIENTÔT DISPONIBLES').waitFor({ timeout: 10_000 });
-    const paywallButton = page.getByRole('button', { name: /Voir les formules/ });
+    await page.getByText('POUR LES BIBLIOTHÈQUES QUI GRANDISSENT').waitFor({ timeout: 10_000 });
+    const paywallButton = page.getByRole('button', { name: /Comparer les formules/ });
     const paywallGeometry = await page.evaluate(() => {
-      const button = [...document.querySelectorAll('.soft-paywall button')].find((node) => node.textContent?.includes('Voir les formules'));
+      const button = [...document.querySelectorAll('.soft-paywall button')].find((node) => node.textContent?.includes('Comparer les formules'));
       const nav = document.querySelector('.mobile-bottom-nav');
       if (!button || !nav) return null;
       const buttonRect = button.getBoundingClientRect();
@@ -154,6 +162,7 @@ async function validateViewport(browser, width, height) {
       return { buttonBottom: buttonRect.bottom, navTop: navRect.top, fullyAboveNavigation: buttonRect.bottom <= navRect.top };
     });
     assert.ok(paywallGeometry?.fullyAboveNavigation, 'The subscription action must remain above the fixed bottom navigation: ' + JSON.stringify(paywallGeometry));
+    await page.screenshot({ path: path.join(outputDir, 'threadlens-' + width + 'x' + height + '-paywall.png'), fullPage: true });
     await paywallButton.tap();
     await page.getByRole('heading', { name: 'Abonnements ThreadLens' }).waitFor();
     await page.getByText('1,99 $US', { exact: true }).waitFor();

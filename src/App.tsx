@@ -166,7 +166,14 @@ function Shell() {
   }
 
   if (!onboardingCompletedAt) {
-    return <Onboarding onComplete={completeOnboarding} />;
+    return (
+      <Onboarding
+        onComplete={async (destination, initialUrl) => {
+          await completeOnboarding('personnel');
+          if (destination === 'capture') setAdding({ url: initialUrl ?? '' });
+        }}
+      />
+    );
   }
 
   const openAdd = (url = '') => setAdding({ url });
@@ -212,7 +219,6 @@ function Shell() {
     return (
       <MobileShell section={section} navigate={route.navigate} onAdd={() => openAdd()} storageError={storageError}>
         {view}
-        {isPrimaryLibrary && <SoftPaywall />}
         {adding && <ItemFormModal key={adding.url} initialUrl={adding.url} onClose={() => setAdding(null)} onSaved={() => setAdding(null)} />}
       </MobileShell>
     );
