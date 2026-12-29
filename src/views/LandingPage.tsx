@@ -102,7 +102,6 @@ export function LandingPage({ onStart }: { onStart: () => void }) {
               <span><Icon name="search" size={17}/> RETROUVABLE</span>
             </div>
           </div>
-          </div>
         </section>
 
         <section className="marketing-proof-strip" aria-label="Fonctionnalités ThreadLens">
