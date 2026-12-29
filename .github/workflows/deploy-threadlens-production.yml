@@ -75,7 +75,7 @@ jobs:
           VITE_METADATA_API_BASE_URL: https://threadlens.scholasync.com
         run: npm run build
 
-      - name: Appliquer les migrations D1 avec le jeton limité à la base production
+      - name: Appliquer les migrations D1 production (jeton D1 au niveau du compte)
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_D1_PROD_API_TOKEN }}
         run: npx --yes wrangler@4 d1 migrations apply threadlens-prod --remote --config wrangler.toml
