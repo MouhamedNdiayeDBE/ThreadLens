@@ -266,6 +266,7 @@ function Shell() {
           <nav className="sidebar-legal-links" aria-label="Informations légales">
             <a href="/privacy">Confidentialité</a>
             <a href="/support">Support</a>
+            <a href="/terms/">Conditions</a>
           </nav>
         </div>
       </aside>
