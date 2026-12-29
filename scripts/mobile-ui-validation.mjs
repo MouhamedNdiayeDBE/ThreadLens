@@ -210,9 +210,9 @@ async function validateViewport(browser, width, height) {
     await addSevenSeedItems(page, credentials.token, width);
     // Plus is intentionally rendered on the Library surface, not in Settings.
     await page.locator('.mobile-brand').tap();
-    await page.getByRole('heading', { name: 'My Library', exact: true }).waitFor();
+    await page.getByRole('heading', { name: 'Bibliothèque', exact: true, level: 1 }).waitFor();
     await page.reload({ waitUntil: 'networkidle' });
-    await page.getByRole('heading', { name: 'My Library', exact: true }).waitFor();
+    await page.getByRole('heading', { name: 'Bibliothèque', exact: true, level: 1 }).waitFor();
     await page.getByText('POUR LES BIBLIOTHÈQUES QUI GRANDISSENT').waitFor({ timeout: 10_000 });
     const paywallButton = page.getByRole('button', { name: /Comparer les formules/ });
     const paywallGeometry = await page.evaluate(() => {
