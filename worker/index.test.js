@@ -155,6 +155,29 @@ test('serves a non-cacheable health endpoint', async () => {
   assert.equal(response.headers.get('strict-transport-security'), 'max-age=15552000; includeSubDomains');
 });
 
+test('serves real crawler directives and an XML sitemap (not the SPA fallback)', async () => {
+  const env = createEnv();
+  const robots = await fetchHandler(new Request('https://threadlens.scholasync.com/robots.txt'), env);
+  assert.equal(robots.status, 200);
+  assert.match(robots.headers.get('content-type') || '', /^text\/plain(?:;|$)/);
+  assert.match(await robots.text(), /User-agent: \*/);
+  assert.match((await fetchHandler(new Request('https://threadlens.scholasync.com/robots.txt'), env)).headers.get('cache-control') || '', /max-age=3600/);
+
+  const sitemap = await fetchHandler(new Request('https://threadlens.scholasync.com/sitemap.xml'), env);
+  assert.equal(sitemap.status, 200);
+  assert.match(sitemap.headers.get('content-type') || '', /^application\/xml(?:;|$)/);
+  const xml = await sitemap.text();
+  assert.match(xml, /^<\?xml version="1\.0" encoding="UTF-8"\?>/);
+  assert.match(xml, /<loc>https:\/\/threadlens\.scholasync\.com\/privacy<\/>/);
+  assert.match(xml, /<loc>https:\/\/threadlens\.scholasync\.com\/support<\/>/);
+  assert.match(xml, /<loc>https:\/\/threadlens\.scholasync\.com\/terms\/<\/>/);
+  assert.doesNotMatch(xml, /<!doctype html>/i);
+
+  const head = await fetchHandler(new Request('https://threadlens.scholasync.com/sitemap.xml', { method: 'HEAD' }), env);
+  assert.equal(head.status, 200);
+  assert.equal(await head.text(), '');
+});
+
 test('serves legal directory indexes after one canonical trailing-slash redirect', async () => {
   const env = createEnv();
   const root = await fetchHandler(new Request('https://threadlens.scholasync.com/'), env);
