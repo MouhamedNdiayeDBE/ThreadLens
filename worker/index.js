@@ -338,6 +338,16 @@ async function handleWorkspaceApi(request, env, origin, pathname) {
     }
 
     if (pathname === '/api/workspace' && request.method === 'DELETE') {
+      const [entitlement, payment] = await Promise.all([
+        env.DB.prepare('SELECT workspace_id FROM workspace_entitlements WHERE workspace_id = ? LIMIT 1').bind(workspace.id).first(),
+        env.DB.prepare('SELECT id FROM workspace_payments WHERE workspace_id = ? LIMIT 1').bind(workspace.id).first(),
+      ]);
+      if (entitlement || payment) {
+        return jsonResponse({
+          error: 'Cet espace possède un abonnement ou un historique de paiement. Utilise la réinitialisation de la bibliothèque pour effacer les contenus sans perdre tes droits.',
+          code: 'BILLING_RECORDS_PROTECTED',
+        }, 409, origin);
+      }
       await env.DB.batch([
         env.DB.prepare('DELETE FROM library_records WHERE workspace_id = ?').bind(workspace.id),
         env.DB.prepare('DELETE FROM workspaces WHERE id = ?').bind(workspace.id),
