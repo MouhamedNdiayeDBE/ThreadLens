@@ -86,7 +86,20 @@ jobs:
           done
 
           robots="$(curl --fail --silent --show-error "$THREADLENS_STAGING_URL/robots.txt")"
-          grep -q '^User-agent: \\*          plans="$(curl --fail --silent --show-error "$THREADLENS_STAGING_URL/api/billing/plans")"
+          grep -q '^User-agent: \*$' <<<"$robots"
+          grep -q '^Sitemap: https://threadlens.scholasync.com/sitemap.xml$' <<<"$robots"
+          robots_type="$(curl --silent --show-error --head "$THREADLENS_STAGING_URL/robots.txt" | tr -d '\r' | grep -i '^content-type:' | tail -1)"
+          grep -qi 'text/plain' <<<"$robots_type"
+
+          sitemap="$(curl --fail --silent --show-error "$THREADLENS_STAGING_URL/sitemap.xml")"
+          sitemap_type="$(curl --silent --show-error --head "$THREADLENS_STAGING_URL/sitemap.xml" | tr -d '\r' | grep -i '^content-type:' | tail -1)"
+          grep -qi 'application/xml' <<<"$sitemap_type"
+          grep -q '<urlset' <<<"$sitemap"
+          grep -q 'https://threadlens.scholasync.com/privacy/' <<<"$sitemap"
+          grep -q 'https://threadlens.scholasync.com/support/' <<<"$sitemap"
+          grep -q 'https://threadlens.scholasync.com/terms/' <<<"$sitemap"
+
+          plans="$(curl --fail --silent --show-error "$THREADLENS_STAGING_URL/api/billing/plans")"
           grep -q '"currency":"XOF"' <<<"$plans"
           grep -q '"renewal":"manual"' <<<"$plans"
 
