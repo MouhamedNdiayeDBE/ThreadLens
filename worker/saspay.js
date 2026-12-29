@@ -281,7 +281,7 @@ async function confirmCheckout(env, workspace, origin, body, jsonResponse) {
   }
 
   let invoice = await env.DB.prepare(
-    'SELECT id, workspace_id, plan, amount_xof, currency, status, provider_checkout_session_id, provider_transaction_id, checkout_url, created_at, paid_at_ms FROM workspace_payments WHERE id = ? AND workspace_id = ? LIMIT 1',
+    'SELECT id, workspace_id, plan, amount_xof, currency, status, provider_checkout_session_id, provider_transaction_id, checkout_url, created_at, expires_at_ms, paid_at_ms FROM workspace_payments WHERE id = ? AND workspace_id = ? LIMIT 1',
   ).bind(invoiceId, workspace.id).first();
   if (!invoice) return jsonResponse({ error: 'Paiement introuvable pour cette bibliothèque.' }, 404, origin);
   if (invoice.status === 'PAID') {
