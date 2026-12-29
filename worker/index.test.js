@@ -9,6 +9,8 @@ function createWorkspaceDb() {
   const workspaces = new Map();
   const records = new Map();
   const subscriptions = new Map();
+  const entitlements = new Map();
+  const payments = new Map();
 
   function recordKey(workspaceId, type, id) {
     return workspaceId + ':' + type + ':' + id;
@@ -24,6 +26,8 @@ function createWorkspaceDb() {
           return [...workspaces.values()].find((row) => row.token_hash === params[0]) ?? null;
         }
         if (sql.includes('FROM workspaces WHERE id = ?')) return workspaces.get(params[0]) ?? null;
+        if (sql.includes('FROM workspace_entitlements WHERE workspace_id = ?')) return entitlements.get(params[0]) ?? null;
+        if (sql.includes('FROM workspace_payments WHERE workspace_id = ?')) return [...payments.values()].find((row) => row.workspace_id === params[0]) ?? null;
         if (sql.includes('FROM workspace_subscriptions WHERE workspace_id = ?')) return subscriptions.get(params[0]) ?? null;
         if (sql.includes('FROM workspace_subscriptions WHERE purchase_token_hash = ?')) {
           return [...subscriptions.values()].find((row) => row.purchase_token_hash === params[0]) ?? null;
@@ -100,7 +104,7 @@ function createWorkspaceDb() {
       for (const current of statements) results.push(await current.run());
       return results;
     },
-    inspect: { workspaces, records, subscriptions },
+    inspect: { workspaces, records, subscriptions, entitlements, payments },
   };
 }
 
@@ -300,6 +304,80 @@ test('creates isolated anonymous workspaces, syncs records, and deletes only the
   assert.equal(revoked.status, 401);
 });
 
+
+test('resets a paid library without deleting its workspace or billing history', async () => {
+  const env = createEnv();
+  env.DB = createWorkspaceDb();
+  const origin = 'https://threadlens.scholasync.com';
+  const headers = { origin, 'content-type': 'application/json' };
+  const createdResponse = await fetchHandler(new Request(origin + '/api/workspace/create', {
+    method: 'POST', headers, body: '{}',
+  }), env);
+  const created = await createdResponse.json();
+  const workspaceId = created.credentials.id;
+  const authHeaders = { ...headers, authorization: 'Bearer ' + created.credentials.token };
+
+  env.DB.inspect.entitlements.set(workspaceId, {
+    workspace_id: workspaceId,
+    plan: 'plus',
+    starts_at_ms: Date.now() - 1000,
+    expires_at_ms: Date.now() + 30 * 24 * 60 * 60 * 1000,
+    status: 'ACTIVE',
+    last_payment_id: 'payment-1',
+  });
+  env.DB.inspect.payments.set('payment-1', {
+    id: 'payment-1', workspace_id: workspaceId, status: 'PAID',
+  });
+
+  const onboarding = await fetchHandler(new Request(origin + '/api/workspace', {
+    method: 'PATCH',
+    headers: authHeaders,
+    body: JSON.stringify({ onboardingFocus: 'études', onboardingCompleted: true }),
+  }), env);
+  assert.equal(onboarding.status, 200);
+
+  const saved = await fetchHandler(new Request(origin + '/api/library/sync', {
+    method: 'POST',
+    headers: authHeaders,
+    body: JSON.stringify({
+      upsert: [{ type: 'item', id: 'to-reset', data: { id: 'to-reset', title: 'À effacer' } }],
+      remove: [],
+    }),
+  }), env);
+  assert.equal(saved.status, 200);
+
+  const billingBefore = await fetchHandler(new Request(origin + '/api/billing/status', {
+    headers: authHeaders,
+  }), env);
+  assert.equal((await billingBefore.json()).billing.plan, 'plus');
+
+  const fullWorkspaceDelete = await fetchHandler(new Request(origin + '/api/workspace', {
+    method: 'DELETE', headers: authHeaders,
+  }), env);
+  assert.equal(fullWorkspaceDelete.status, 409);
+  assert.equal((await fullWorkspaceDelete.json()).code, 'BILLING_RECORDS_PROTECTED');
+
+  const libraryReset = await fetchHandler(new Request(origin + '/api/library', {
+    method: 'DELETE', headers: authHeaders,
+  }), env);
+  assert.equal(libraryReset.status, 200);
+  assert.equal(env.DB.inspect.workspaces.has(workspaceId), true);
+  assert.equal(env.DB.inspect.entitlements.has(workspaceId), true);
+  assert.equal(env.DB.inspect.payments.has('payment-1'), true);
+  assert.equal(env.DB.inspect.records.size, 0);
+
+  const profile = await fetchHandler(new Request(origin + '/api/workspace', {
+    headers: authHeaders,
+  }), env);
+  const profilePayload = await profile.json();
+  assert.equal(profilePayload.profile.onboardingCompletedAt > 0, true);
+  assert.equal(profilePayload.profile.onboardingFocus, 'études');
+
+  const billingAfter = await fetchHandler(new Request(origin + '/api/billing/status', {
+    headers: authHeaders,
+  }), env);
+  assert.equal((await billingAfter.json()).billing.plan, 'plus');
+});
 
 test('enforces the free-plan quotas in D1 and allows edits or swaps at the limit', async () => {
   const env = createEnv();
