@@ -11,13 +11,16 @@ const ROBOTS_TXT = [
   '',
 ].join('\n');
 
-const SITEMAP_XML = \`<?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <url><loc>https://threadlens.scholasync.com/</loc></url>
-  <url><loc>https://threadlens.scholasync.com/privacy/</loc></url>
-  <url><loc>https://threadlens.scholasync.com/support/</loc></url>
-  <url><loc>https://threadlens.scholasync.com/terms/</loc></url>
-</urlset>\`;
+const SITEMAP_XML = [
+  '<?xml version="1.0" encoding="UTF-8"?>',
+  '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+  '  <url><loc>https://threadlens.scholasync.com/</loc></url>',
+  '  <url><loc>https://threadlens.scholasync.com/privacy/</loc></url>',
+  '  <url><loc>https://threadlens.scholasync.com/support/</loc></url>',
+  '  <url><loc>https://threadlens.scholasync.com/terms/</loc></url>',
+  '</urlset>',
+].join('\n');
+
 
 function indexingResponse(request, body, contentType) {
   return new Response(request.method === 'HEAD' ? null : body, {
