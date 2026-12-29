@@ -297,10 +297,10 @@ function Shell() {
 }
 
 function AppRoot() {
-  const [showApp, setShowApp] = useState(() => Capacitor.isNativePlatform() || Boolean(window.location.hash));
+  const [showApp, setShowApp] = useState(() => Capacitor.isNativePlatform() || window.location.hash.startsWith('#/'));
 
   useEffect(() => {
-    const syncRoute = () => setShowApp(Capacitor.isNativePlatform() || Boolean(window.location.hash));
+    const syncRoute = () => setShowApp(Capacitor.isNativePlatform() || window.location.hash.startsWith('#/'));
     window.addEventListener('hashchange', syncRoute);
     return () => window.removeEventListener('hashchange', syncRoute);
   }, []);
