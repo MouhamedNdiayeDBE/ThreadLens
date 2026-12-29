@@ -28,7 +28,7 @@ Correctif prévu dans le workflow :
 
 ## Conditions de Go-Live
 
-1. Créer le secret GitHub `CLOUDFLARE_D1_PROD_API_TOKEN` avec D1 Edit uniquement sur `threadlens-prod`.
+1. Comprendre la portée : Cloudflare ne propose pas de D1 Edit par base individuelle. Le secret `CLOUDFLARE_D1_PROD_API_TOKEN` doit utiliser `Account D1 Edit`, donc couvre `threadlens-prod` et `threadlens-staging` dans le compte actuel ; le workflow est limité fonctionnellement à la migration `threadlens-prod`.
 2. Vérifier `CLOUDFLARE_API_TOKEN` pour le déploiement Worker/routes.
 3. Compléter les mentions légales de l'éditeur et la procédure de remboursement.
 4. Configurer le secret Worker SasPay sandbox, effectuer un vrai checkout sandbox et rapprocher la transaction.
