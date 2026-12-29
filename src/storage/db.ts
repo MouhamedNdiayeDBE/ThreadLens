@@ -199,6 +199,22 @@ export function addMany(data: { items: SavedItem[]; collections: Collection[]; r
   });
 }
 
+/**
+ * Efface uniquement les contenus et la file de synchronisation locale.
+ * Les identifiants du workspace et le profil (onboarding) sont conservés.
+ */
+export function clearLibrary(): Promise<void> {
+  return transaction([ITEMS, COLLECTIONS, RELATIONS, META], 'readwrite', (tx) => {
+    tx.objectStore(ITEMS).clear();
+    tx.objectStore(COLLECTIONS).clear();
+    tx.objectStore(RELATIONS).clear();
+    const meta = tx.objectStore(META);
+    meta.delete('settings');
+    meta.delete('searchHistory');
+    meta.delete('syncQueue');
+  });
+}
+
 /** Efface la bibliothèque locale, la file de synchronisation et la clé du workspace. */
 export function clearAll(): Promise<void> {
   return transaction([ITEMS, COLLECTIONS, RELATIONS, META], 'readwrite', (tx) => {
