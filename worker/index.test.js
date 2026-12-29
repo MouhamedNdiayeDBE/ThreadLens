@@ -433,9 +433,9 @@ test('returns free billing by default and rejects Play verification without serv
     headers: authHeaders,
     body: JSON.stringify({ productId: 'threadlens_plus', purchaseToken: 'valid-looking-token-123' }),
   }), env);
-  assert.equal(verification.status, 503);
+  assert.equal(verification.status, 404);
   const rejected = await verification.json();
-  assert.equal(rejected.error, 'Service temporairement indisponible.');
+  assert.equal(rejected.error, 'Endpoint de facturation introuvable.');
   const stillFree = await fetchHandler(new Request(origin + '/api/billing/status', {
     headers: { origin, authorization: authHeaders.authorization },
   }), env);
