@@ -57,7 +57,7 @@ export function LandingPage({ onStart }: { onStart: () => void }) {
           <a href="#tarifs">Tarifs</a>
           <a href="/support">Aide</a>
         </nav>
-        <button className="marketing-header-cta" type="button" onClick={onStart}>Ouvrir ma bibliothèque <Icon name="arrow-up-right" size={16}/></button>
+        <button className="marketing-header-cta" type="button" onClick={onStart}>Ouvrir ma bibliothèque <Icon name="external" size={16}/></button>
       </header>
 
       <main>
@@ -68,12 +68,12 @@ export function LandingPage({ onStart }: { onStart: () => void }) {
             <p className="marketing-lead">ThreadLens garde tes liens, tes notes et la raison pour laquelle tu les as enregistrés. Une mémoire claire pour tout ce que tu apprends, découvres et construis en ligne.</p>
             <div className="marketing-actions">
               <button className="marketing-button primary" type="button" onClick={onStart}>Commencer gratuitement <Icon name="arrow-right" size={17}/></button>
-              <a className="marketing-secondary-link" href="#fonctionnement"><Icon name="play-circle" size={18}/> Voir comment ça marche</a>
+              <a className="marketing-secondary-link" href="#fonctionnement"><Icon name="external" size={18}/> Voir comment ça marche</a>
             </div>
             <div className="marketing-trust-row">
               <span><Icon name="lock" size={15}/> Espace privé</span>
               <span><Icon name="cloud" size={15}/> Synchronisation cloud</span>
-              <span><Icon name="wifi-off" size={15}/> Accès hors connexion</span>
+              <span><Icon name="cloud-off" size={15}/> Accès hors connexion</span>
             </div>
           </div>
 
@@ -91,19 +91,19 @@ export function LandingPage({ onStart }: { onStart: () => void }) {
                 </div>
                 <div className="marketing-search"><Icon name="search" size={16}/><span>Rechercher un lien, une note, un sujet…</span><kbd>/</kbd></div>
                 <article className="marketing-resource">
-                  <span className="marketing-resource-icon youtube"><Icon name="youtube" size={19}/></span>
-                  <div className="marketing-resource-copy"><small>YOUTUBE · VIDÉO</small><strong>Comprendre les bases d’un bon système de design</strong><p><Icon name="sticky-note" size={13}/> À reprendre pour mon prochain projet.</p><div><b>DESIGN</b><b>À REVOIR</b></div></div>
-                  <Icon name="bookmark-check" size={18}/>
+                  <span className="marketing-resource-icon youtube"><Icon name="globe" size={19}/></span>
+                  <div className="marketing-resource-copy"><small>YOUTUBE · VIDÉO</small><strong>Comprendre les bases d’un bon système de design</strong><p><Icon name="file-text" size={13}/> À reprendre pour mon prochain projet.</p><div><b>DESIGN</b><b>À REVOIR</b></div></div>
+                  <Icon name="bookmark" size={18}/>
                 </article>
                 <article className="marketing-resource">
                   <span className="marketing-resource-icon article"><Icon name="file-text" size={19}/></span>
-                  <div className="marketing-resource-copy"><small>ARTICLE · WEB</small><strong>Construire une habitude d’apprentissage durable</strong><p><Icon name="sticky-note" size={13}/> La méthode en trois étapes.</p><div><b>APPRENTISSAGE</b></div></div>
-                  <Icon name="bookmark-check" size={18}/>
+                  <div className="marketing-resource-copy"><small>ARTICLE · WEB</small><strong>Construire une habitude d’apprentissage durable</strong><p><Icon name="file-text" size={13}/> La méthode en trois étapes.</p><div><b>APPRENTISSAGE</b></div></div>
+                  <Icon name="bookmark" size={18}/>
                 </article>
                 <article className="marketing-resource compact">
-                  <span className="marketing-resource-icon thread"><Icon name="message-circle" size={19}/></span>
+                  <span className="marketing-resource-icon thread"><Icon name="network" size={19}/></span>
                   <div className="marketing-resource-copy"><small>REDDIT · DISCUSSION</small><strong>Les outils que les développeurs gardent vraiment</strong></div>
-                  <Icon name="bookmark-check" size={18}/>
+                  <Icon name="bookmark" size={18}/>
                 </article>
                 <div className="marketing-window-footer"><span><i/> Tes liens restent à toi</span><span>Notes · Tags · Collections</span></div>
               </div>
@@ -114,9 +114,9 @@ export function LandingPage({ onStart }: { onStart: () => void }) {
 
         <section className="marketing-proof-strip" aria-label="Fonctionnalités ThreadLens">
           <div><Icon name="bookmark" size={18}/><span>Enregistre depuis le web</span></div>
-          <div><Icon name="notebook-pen" size={18}/><span>Ajoute ton contexte</span></div>
-          <div><Icon name="folders" size={18}/><span>Organise par collections</span></div>
-          <div><Icon name="scan-search" size={18}/><span>Retrouve avec la recherche</span></div>
+          <div><Icon name="book-open" size={18}/><span>Ajoute ton contexte</span></div>
+          <div><Icon name="folder" size={18}/><span>Organise par collections</span></div>
+          <div><Icon name="search" size={18}/><span>Retrouve avec la recherche</span></div>
         </section>
 
         <section className="marketing-section" id="fonctionnement">
@@ -126,16 +126,16 @@ export function LandingPage({ onStart }: { onStart: () => void }) {
             <p>Au lieu d’empiler des favoris, transforme tes découvertes en ressources que tu peux vraiment réutiliser.</p>
           </div>
           <div className="marketing-steps">
-            <article><span className="marketing-step-no">01</span><div className="marketing-step-icon"><Icon name="share-2" size={21}/></div><h3>Enregistre</h3><p>Colle une adresse ou partage une page depuis ton navigateur, YouTube, Reddit et les autres sites.</p></article>
-            <article><span className="marketing-step-no">02</span><div className="marketing-step-icon"><Icon name="notebook-pen" size={21}/></div><h3>Garde le contexte</h3><p>Ajoute une note, des tags ou une collection pour te souvenir de ce qui mérite ton attention.</p></article>
-            <article><span className="marketing-step-no">03</span><div className="marketing-step-icon"><Icon name="search-check" size={21}/></div><h3>Retrouve</h3><p>Recherche dans tes titres, notes et contenus enregistrés au lieu de fouiller tes onglets.</p></article>
+            <article><span className="marketing-step-no">01</span><div className="marketing-step-icon"><Icon name="external" size={21}/></div><h3>Enregistre</h3><p>Colle une adresse ou partage une page depuis ton navigateur, YouTube, Reddit et les autres sites.</p></article>
+            <article><span className="marketing-step-no">02</span><div className="marketing-step-icon"><Icon name="book-open" size={21}/></div><h3>Garde le contexte</h3><p>Ajoute une note, des tags ou une collection pour te souvenir de ce qui mérite ton attention.</p></article>
+            <article><span className="marketing-step-no">03</span><div className="marketing-step-icon"><Icon name="search" size={21}/></div><h3>Retrouve</h3><p>Recherche dans tes titres, notes et contenus enregistrés au lieu de fouiller tes onglets.</p></article>
           </div>
         </section>
 
         <section className="marketing-quote-section">
           <div><p className="marketing-eyebrow">FAIT POUR LES ESPRITS CURIEUX</p><h2>Apprendre, explorer, construire — sans perdre le fil.</h2></div>
           <div className="marketing-audience-grid">
-            <div><Icon name="graduation-cap" size={20}/><strong>Apprendre</strong><span>Cours, tutoriels et références à revoir.</span></div>
+            <div><Icon name="book-open" size={20}/><strong>Apprendre</strong><span>Cours, tutoriels et références à revoir.</span></div>
             <div><Icon name="radar" size={20}/><strong>Faire sa veille</strong><span>Articles, discussions et actualités utiles.</span></div>
             <div><Icon name="layers" size={20}/><strong>Construire</strong><span>Documentation, idées et inspirations de projet.</span></div>
           </div>
