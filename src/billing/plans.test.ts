@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { PLAN_LIMITS, SUBSCRIPTION_PLANS } from './plans';
+import { DEFAULT_BILLING_PLANS, DEFAULT_BILLING_STATUS, PLAN_LIMITS } from './plans';
 
-describe('ThreadLens subscription plans', () => {
-  it('defines exactly two Google Play monthly products at the agreed USD prices', () => {
-    expect(SUBSCRIPTION_PLANS).toHaveLength(2);
-    expect(SUBSCRIPTION_PLANS.map((plan) => [plan.name, plan.productId, plan.basePlanId, plan.priceUsd])).toEqual([
-      ['Plus', 'threadlens_plus', 'monthly', 1.99],
-      ['Pro', 'threadlens_pro', 'monthly', 5.99],
+describe('ThreadLens SasPay plan catalogue', () => {
+  it('defines Plus and Pro in XOF with a 30-day manual renewal period', () => {
+    expect(DEFAULT_BILLING_PLANS.map((plan) => [
+      plan.name, plan.id, plan.amountXof, plan.currency, plan.billingPeriodDays,
+    ])).toEqual([
+      ['Plus', 'plus', 1500, 'XOF', 30],
+      ['Pro', 'pro', 4500, 'XOF', 30],
     ]);
+    expect(DEFAULT_BILLING_STATUS.renewsManually).toBe(true);
+    expect(DEFAULT_BILLING_STATUS.autoRenewing).toBe(false);
   });
 
   it('defines increasing capacity without removing the free tier', () => {
@@ -20,8 +23,8 @@ describe('ThreadLens subscription plans', () => {
     expect(PLAN_LIMITS.plus.collections).toBeLessThan(PLAN_LIMITS.pro.collections);
   });
 
-  it('uses unique product identifiers', () => {
-    const ids = SUBSCRIPTION_PLANS.map((plan) => plan.productId);
-    expect(new Set(ids).size).toBe(2);
+  it('keeps payment unavailable until the SasPay Worker is configured', () => {
+    expect(DEFAULT_BILLING_STATUS.billingAvailable).toBe(false);
+    expect(DEFAULT_BILLING_STATUS.pendingPayment).toBeNull();
   });
 });
