@@ -171,26 +171,26 @@ export function Settings() {
       </section>
 
       <section aria-labelledby="danger" className="danger-zone">
-        <h2 id="danger">Supprimer mes données</h2>
-        <p>Supprime définitivement la bibliothèque, ses notes, collections, relations, préférences et l’historique sur le serveur et sur cet appareil. L’espace sera ensuite recréé vide avec une nouvelle clé. Exporte d’abord une copie si tu souhaites conserver tes données.</p>
+        <h2 id="danger">Réinitialiser la bibliothèque</h2>
+        <p>Efface définitivement la bibliothèque, ses notes, collections, relations, préférences et l’historique sur le serveur et sur cet appareil. Ton espace privé, ton parcours d’onboarding et ton abonnement ou historique de paiement restent conservés. Exporte d’abord une copie si tu souhaites conserver tes données.</p>
         {deleted && (
           <p className="success" role="status">
-            La bibliothèque distante et la copie locale ont été supprimées. Un nouvel espace vide est prêt.
+            La bibliothèque distante et la copie locale ont été vidées. Ton espace privé et tes droits d’abonnement sont conservés.
           </p>
         )}
         {!confirming ? (
           <button type="button" className="button danger" onClick={() => { setConfirming(true); setDeleted(false); }}>
-            Supprimer toutes mes données…
+            Réinitialiser la bibliothèque…
           </button>
         ) : (
           <div className="form">
             <div className="field">
-              <label htmlFor="confirm-delete">Écris {CONFIRM_WORD} pour confirmer</label>
+              <label htmlFor="confirm-delete">Écris {CONFIRM_WORD} pour confirmer la réinitialisation</label>
               <input id="confirm-delete" type="text" value={confirmText} autoComplete="off" onChange={(e) => setConfirmText(e.target.value)} />
             </div>
             <div className="row-buttons">
               <button type="button" className="button danger" disabled={confirmText !== CONFIRM_WORD} onClick={() => void onDeleteAll()}>
-                Supprimer définitivement
+                Vider la bibliothèque définitivement
               </button>
               <button type="button" className="button" onClick={() => { setConfirming(false); setConfirmText(''); }}>
                 Annuler
