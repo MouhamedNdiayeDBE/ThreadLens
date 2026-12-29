@@ -1016,3 +1016,129 @@ button, a { -webkit-tap-highlight-color: transparent; }
   .onboarding-url-field,
   .onboarding-explore { transition: none; }
 }
+
+
+/* First-run clarity pass: one useful example and one primary next action. */
+.onboarding-shell {
+  width: min(1060px, 100%);
+  border-radius: 20px;
+  box-shadow: 0 18px 64px rgba(25, 18, 48, .1);
+}
+
+.onboarding-content {
+  grid-template-columns: minmax(0, 1.08fr) minmax(340px, .92fr);
+  gap: clamp(25px, 4vw, 48px);
+  padding: clamp(25px, 3.6vw, 44px);
+}
+
+.onboarding-story h1 {
+  max-width: 11ch;
+  font-size: clamp(2.55rem, 4vw, 3.7rem);
+}
+
+.onboarding-lead {
+  max-width: 42ch;
+  margin-top: 15px;
+  font-size: .94rem;
+  line-height: 1.62;
+}
+
+.onboarding-demo {
+  margin-top: 23px;
+  padding: 14px;
+  border-radius: 15px;
+  background: var(--surface-2);
+}
+
+.onboarding-demo-card {
+  margin-top: 10px;
+  padding: 12px;
+}
+
+.onboarding-promise,
+.onboarding-bottomline {
+  display: none;
+}
+
+.onboarding-start {
+  padding: clamp(20px, 2.8vw, 29px);
+  border-radius: 16px;
+  box-shadow: none;
+}
+
+.onboarding-start-heading {
+  margin-bottom: 18px;
+}
+
+.onboarding-start-heading > p:last-child {
+  font-size: .78rem;
+  line-height: 1.5;
+}
+
+.onboarding-divider {
+  margin: 15px 0 7px;
+}
+
+.onboarding-trust {
+  margin-top: 13px;
+  padding-top: 12px;
+}
+
+@media (max-width: 860px) and (min-width: 741px) {
+  .onboarding-content {
+    grid-template-columns: minmax(0, 1fr) minmax(315px, .92fr);
+    gap: 22px;
+    padding: 25px;
+  }
+
+  .onboarding-story h1 {
+    font-size: clamp(2.35rem, 4vw, 3.1rem);
+  }
+
+  .onboarding-demo {
+    margin-top: 19px;
+  }
+}
+
+@media (max-width: 740px) {
+  .onboarding-content {
+    gap: 15px;
+    padding: 17px 14px 13px;
+  }
+
+  .onboarding-story h1 {
+    max-width: 16ch;
+    font-size: clamp(1.85rem, 8vw, 2.25rem);
+  }
+
+  .onboarding-lead {
+    margin-top: 8px;
+    font-size: .74rem;
+  }
+
+  .onboarding-demo {
+    margin-top: 11px;
+    padding: 10px;
+  }
+
+  .onboarding-start {
+    padding: 15px 13px 12px;
+    border-radius: 14px;
+  }
+
+  .onboarding-start-heading {
+    margin-bottom: 12px;
+  }
+
+  .onboarding-trust {
+    margin-top: 9px;
+    padding-top: 8px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .marketing-memory-card,
+  .onboarding-demo {
+    transition: none;
+  }
+}
