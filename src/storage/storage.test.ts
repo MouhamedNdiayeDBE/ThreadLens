@@ -91,6 +91,43 @@ describe('stockage IndexedDB', () => {
     expect(loaded.items[0].collectionId).toBeNull();
   });
 
+  it('vide la bibliothèque sans supprimer le workspace ni le profil', async () => {
+    const credentials = { id: 'workspace-keep', token: 'a'.repeat(64) };
+    const profile = {
+      id: 'workspace-keep',
+      createdAt: 1,
+      onboardingCompletedAt: 2,
+      onboardingFocus: 'études',
+      paywallDismissedUntil: null,
+      plusInterestAt: null,
+    };
+    await db.saveWorkspaceCredentials(credentials);
+    await db.saveWorkspaceProfile(profile);
+    await db.saveSyncQueue({
+      upsert: [{ type: 'item', id: 'queued', data: { id: 'queued' } }],
+      remove: [],
+    });
+    await db.addMany({
+      items: [make('https://example.com/reset')],
+      collections: [{ id: 'c-reset', name: 'À vider', favorite: false, createdAt: 1 }],
+      relations: [],
+    });
+    await db.saveHistory([{ query: 'ancienne recherche', at: 3 }]);
+    await db.saveSettings({ ...DEFAULT_SETTINGS, viewMode: 'list' });
+
+    await db.clearLibrary();
+
+    const loaded = await db.loadAll();
+    expect(loaded.items).toEqual([]);
+    expect(loaded.collections).toEqual([]);
+    expect(loaded.relations).toEqual([]);
+    expect(loaded.history).toEqual([]);
+    expect(loaded.settings).toEqual(DEFAULT_SETTINGS);
+    expect(await db.getWorkspaceCredentials()).toEqual(credentials);
+    expect(await db.getWorkspaceProfile()).toEqual(profile);
+    expect(await db.getSyncQueue()).toEqual({ upsert: [], remove: [] });
+  });
+
   it('supprime toutes les données', async () => {
     await db.addMany({ items: [make('https://example.com/a')], collections: [], relations: [] });
     await db.saveHistory([{ query: 'x', at: 1 }]);
