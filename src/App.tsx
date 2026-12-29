@@ -19,6 +19,7 @@ import { ItemDetail } from './views/ItemDetail';
 import { Library } from './views/Library';
 import { Settings } from './views/Settings';
 import { SearchView } from './views/SearchView';
+import { LandingPage } from './views/LandingPage';
 
 interface NavEntry {
   to: string;
@@ -294,10 +295,29 @@ function Shell() {
   );
 }
 
-export function App() {
+function AppRoot() {
+  const [showApp, setShowApp] = useState(() => Capacitor.isNativePlatform() || Boolean(window.location.hash));
+
+  useEffect(() => {
+    const syncRoute = () => setShowApp(Capacitor.isNativePlatform() || Boolean(window.location.hash));
+    window.addEventListener('hashchange', syncRoute);
+    return () => window.removeEventListener('hashchange', syncRoute);
+  }, []);
+
+  const enterApp = () => {
+    if (!window.location.hash) window.location.hash = '#/library';
+    setShowApp(true);
+  };
+
+  if (!showApp) return <LandingPage onStart={enterApp} />;
+
   return (
     <LibraryProvider>
       <Shell />
     </LibraryProvider>
   );
+}
+
+export function App() {
+  return <AppRoot />;
 }
