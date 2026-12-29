@@ -23,7 +23,7 @@ import {
   loadWorkspaceProfile,
   replaceCloudLibrary,
   syncCloudRecords,
-  deleteCloudWorkspace,
+  deleteCloudLibrary,
   updateWorkspaceProfile,
   type CloudLibrary,
   type CloudRecord,
@@ -547,34 +547,55 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
 
       async deleteAllData() {
         const previous = ref.current;
-        update({ items: [], collections: [], relations: [], history: [], settings: DEFAULT_SETTINGS });
         const credentials = credentialsRef.current;
+        const emptyLibrary: CloudLibrary = {
+          items: [],
+          collections: [],
+          relations: [],
+          settings: DEFAULT_SETTINGS,
+          history: [],
+        };
+
+        update({ ...previous, ...emptyLibrary, storageError: null });
+
         try {
-          if (credentials) await deleteCloudWorkspace(credentials);
+          // Finish earlier writes before clearing the server, so a queued sync
+          // cannot restore records after the reset has completed.
+          await syncQueueRef.current.catch(() => undefined);
+          if (credentials) await deleteCloudLibrary(credentials);
         } catch (error) {
           const message = error instanceof Error ? error.message : 'Erreur inconnue';
-          update({ ...previous, storageError: 'Suppression non confirmée : le serveur n’a pas pu effacer cette bibliothèque. Réessaie lorsque le réseau sera disponible. ' + message });
+          update({
+            ...previous,
+            storageError: 'Suppression non confirmée : le serveur n’a pas pu vider cette bibliothèque. Réessaie lorsque le réseau sera disponible. ' + message,
+          });
           return;
         }
 
+        pendingSyncRef.current = { upsert: [], remove: [] };
+        let localError: string | null = null;
         try {
-          await db.clearAll();
-          pendingSyncRef.current = { upsert: [], remove: [] };
-          credentialsRef.current = null;
-          const created = await createWorkspace();
-          credentialsRef.current = created.credentials;
-          await db.saveWorkspaceCredentials(created.credentials);
-          await db.saveWorkspaceProfile(created.profile);
-          update({
-            items: [], collections: [], relations: [], history: [], settings: DEFAULT_SETTINGS,
-            ...profileFields(created.profile), billing: { ...DEFAULT_BILLING_STATUS }, storageError: null,
-          });
+          // Clear only library stores. Keep workspace credentials, onboarding
+          // profile and billing identity so an active subscription survives.
+          await db.clearLibrary();
         } catch (error) {
-          const message = error instanceof Error ? error.message : 'Erreur inconnue';
-          update({ items: [], collections: [], relations: [], history: [], settings: DEFAULT_SETTINGS,
-            onboardingCompletedAt: null, onboardingFocus: null, paywallDismissedUntil: null, plusInterestAt: null,
-            storageError: 'La bibliothèque a été supprimée du serveur, mais la préparation du nouvel espace est en attente. Recharge la page lorsque le réseau sera disponible. ' + message });
+          localError = error instanceof Error ? error.message : 'Erreur inconnue';
         }
+
+        const billing = credentials
+          ? await loadBillingStatus(credentials).catch(() => previous.billing)
+          : previous.billing;
+        update({
+          ...emptyLibrary,
+          onboardingCompletedAt: previous.onboardingCompletedAt,
+          onboardingFocus: previous.onboardingFocus,
+          paywallDismissedUntil: previous.paywallDismissedUntil,
+          plusInterestAt: previous.plusInterestAt,
+          billing,
+          storageError: localError
+            ? 'La bibliothèque distante a été vidée, mais le cache local n’a pas pu être nettoyé. Ferme les autres onglets puis réessaie. ' + localError
+            : null,
+        });
       },
 
       async refreshBillingStatus() {
