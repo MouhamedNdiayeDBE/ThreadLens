@@ -109,7 +109,12 @@ jobs:
           plans="$(curl --fail --silent --show-error "https://$hostname/api/billing/plans")"
           grep -q '"currency":"XOF"' <<<"$plans"
 
-          metadata_status="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}'             -H 'content-type: application/json'             --data '{"url":"http://127.0.0.1","platform":"web"}'             "https://$hostname/api/metadata")"
+          metadata_status="$(
+            curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
+              -H 'content-type: application/json' \
+              --data '{"url":"http://127.0.0.1","platform":"web"}' \
+              "https://$hostname/api/metadata"
+          )"
           test "$metadata_status" = "422"
 
   build-production-apk:
