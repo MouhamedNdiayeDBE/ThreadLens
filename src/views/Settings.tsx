@@ -100,7 +100,7 @@ export function Settings() {
 
       <section aria-labelledby="subscriptions" id="subscriptions">
         <h2 id="subscriptions">Abonnements ThreadLens</h2>
-        <p>Deux formules mensuelles sont prévues pour les bibliothèques qui grandissent. Compare leurs tarifs ci-dessous.</p>
+        <p>Les formules payantes ouvrent 30 jours d’accès supplémentaires. Le renouvellement est manuel, sans prélèvement automatique.</p>
         <SubscriptionPlans />
       </section>
 
