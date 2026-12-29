@@ -1,24 +1,28 @@
-name: ThreadLens — Cloudflare + APK Android
+name: ThreadLens — Cloudflare staging + APK Android
 
 on:
   push:
-    branches: [main]
+    branches: [main, fix/cloudflare-prod-deploy-gate]
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
-  group: threadlens-production
-  cancel-in-progress: false
+  group: threadlens-staging-main
+  cancel-in-progress: true
+
+env:
+  CLOUDFLARE_ACCOUNT_ID: d7fdb76575ab4fbc507cfd4d0e7859e9
+  THREADLENS_STAGING_URL: https://threadlens-staging.mn4043607.workers.dev
+  CLOUDFLARE_D1_STAGING_API_TOKEN: ${{ secrets.CLOUDFLARE_D1_STAGING_API_TOKEN }}
 
 jobs:
-  deploy-web:
-    name: Tester et déployer le site/API Cloudflare
+  deploy-staging:
+    name: Tester et déployer la PWA/API Cloudflare staging
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 25
     env:
-      CLOUDFLARE_ACCOUNT_ID: d7fdb76575ab4fbc507cfd4d0e7859e9
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
     steps:
       - name: Récupérer le code
@@ -30,152 +34,148 @@ jobs:
           node-version: '22'
           cache: npm
 
-      - name: Vérifier le secret Cloudflare requis
+      - name: Vérifier le secret Cloudflare staging
         shell: bash
         run: |
           if [[ -z "${CLOUDFLARE_API_TOKEN:-}" ]]; then
-            echo "Le secret GitHub CLOUDFLARE_API_TOKEN est manquant. Le déploiement et la compilation APK sont volontairement bloqués." >&2
+            echo "Le secret CLOUDFLARE_API_TOKEN manque. Aucun déploiement staging n'a été lancé." >&2
             exit 1
           fi
 
-      - name: Régénérer le lockfile incomplet puis installer proprement
+      - name: Vérifier le lockfile et installer les dépendances
         run: |
           npm install --package-lock-only --ignore-scripts --no-audit --no-fund
           npm run verify:lockfile
           npm ci --no-audit --no-fund
-          if ! git diff --quiet -- package-lock.json; then
-            git config user.name 'github-actions[bot]'
-            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-            git add package-lock.json
-            git commit -m 'chore: refresh ThreadLens dependency lockfile'
-            git push origin "HEAD:${GITHUB_REF_NAME}"
-          fi
 
-      - name: Tests serveur, Worker, interface et types
+      - name: Tests serveur, Worker, interface et TypeScript
         run: |
           npm run test:server
           npm test
           npm run typecheck
 
-      - name: Construire le site Web/PWA pour Cloudflare
+      - name: Construire la PWA pour staging
         env:
-          VITE_METADATA_API_BASE_URL: https://threadlens.scholasync.com
+          VITE_METADATA_API_BASE_URL: https://threadlens-staging.mn4043607.workers.dev
         run: npm run build
 
-      - name: Appliquer les migrations D1 de production avant le déploiement du Worker
-        run: npx --yes wrangler@4 d1 migrations apply threadlens-prod --remote --config wrangler.toml
+      - name: Appliquer les migrations D1 staging avec le jeton dédié
+        if: ${{ env.CLOUDFLARE_D1_STAGING_API_TOKEN != '' }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_D1_STAGING_API_TOKEN }}
+        run: npx --yes wrangler@4 d1 migrations apply threadlens-staging --remote --env staging --config wrangler.toml
 
-      - name: Déployer Worker + assets et rattacher le domaine personnalisé
-        run: npx --yes wrangler@4 deploy --config wrangler.toml
+      - name: Signaler que le schéma staging déjà provisionné est conservé
+        if: ${{ env.CLOUDFLARE_D1_STAGING_API_TOKEN == '' }}
+        run: echo "::notice::CLOUDFLARE_D1_STAGING_API_TOKEN absent ; la migration automatique est ignorée. Le schéma 0003 de staging a été appliqué et vérifié manuellement le 29 décembre 2026."
 
-      - name: Vérifier HTTPS, la page d'accueil, les pages légales et l'API
+      - name: Déployer uniquement le Worker staging
+        run: npx --yes wrangler@4 deploy --env staging --config wrangler.toml
+
+      - name: Vérifier le health check, les pages et les API staging
         shell: bash
         run: |
           set -euo pipefail
-          hostname="threadlens.scholasync.com"
-          browser_ua='Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
-          browser_headers=(
-            --user-agent "$browser_ua"
-            --header 'Accept: text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8'
-            --header 'Accept-Language: fr-FR,fr;q=0.9,en-US;q=0.8,en;q=0.7'
-            --compressed
-          )
-          health_body=""
-          for attempt in {1..18}; do
-            if health_body="$(curl "${browser_headers[@]}" --location --max-redirs 5 --connect-timeout 15 --max-time 30 --fail --silent --show-error "https://$hostname/healthz" 2>&1)"; then
-              if grep -q '"service"[[:space:]]*:[[:space:]]*"threadlens"' <<<"$health_body"; then
-                break
-              fi
-            fi
-            if [[ "$attempt" -eq 18 ]]; then
-              echo "Le health check HTTPS a échoué après 3 minutes." >&2
-              echo "Dernière réponse ou erreur : ${health_body:-aucune réponse}" >&2
-              exit 1
-            fi
-            sleep 10
-          done
+          curl --location --max-redirs 5 --fail --silent --show-error "$THREADLENS_STAGING_URL/healthz" | tee /tmp/health.json
+          grep -q '"service":"threadlens"' /tmp/health.json
 
           for path in / /privacy /support /terms/; do
-            status="$(curl "${browser_headers[@]}" --location --max-redirs 5 --connect-timeout 15 --max-time 30 --fail --silent --show-error --output /dev/null --write-out '%{http_code}' "https://$hostname$path")"
-            test "$status" = '200'
+            status="$(curl --location --max-redirs 5 --silent --show-error --output /dev/null --write-out '%{http_code}' "$THREADLENS_STAGING_URL$path")"
+            echo "$path => HTTP $status"
+            test "$status" = "200"
           done
 
-          plans_body="$(curl "${browser_headers[@]}" --location --max-redirs 5 --connect-timeout 15 --max-time 30 --fail --silent --show-error "https://$hostname/api/billing/plans")"
-          grep -q '"currency":"XOF"' <<<"$plans_body"
+          plans="$(curl --fail --silent --show-error "$THREADLENS_STAGING_URL/api/billing/plans")"
+          grep -q '"currency":"XOF"' <<<"$plans"
+          grep -q '"renewal":"manual"' <<<"$plans"
 
-          api_status="$(curl "${browser_headers[@]}" --location --max-redirs 5 --connect-timeout 15 --max-time 30 \
-            --silent --show-error --output /dev/null --write-out '%{http_code}' \
-            -H 'content-type: application/json' \
-            --data '{"url":"http://127.0.0.1","platform":"web"}' \
-            "https://$hostname/api/metadata")"
-          test "$api_status" = '422'
+          metadata_status="$(
+            curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
+              -H 'content-type: application/json' \
+              --data '{"url":"http://127.0.0.1","platform":"web"}' \
+              "$THREADLENS_STAGING_URL/api/metadata"
+          )"
+          test "$metadata_status" = "422"
 
-  build-apk:
-    name: Construire l'APK Android après déploiement confirmé
-    needs: deploy-web
+  mobile-web:
+    name: Tester le parcours tactile 360px et 390px
+    needs: deploy-staging
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Installer les dépendances et Playwright
+        run: |
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          npm run verify:lockfile
+          npm ci --no-audit --no-fund
+          npm install --no-save --package-lock=false playwright
+          npx playwright install --with-deps chromium
+      - name: Exécuter le parcours landing, onboarding, bibliothèque et checkout simulé
+        run: node scripts/mobile-ui-validation.mjs
+      - name: Publier les captures de test
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: threadlens-mobile-ui-evidence
+          path: mobile-evidence/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  build-android:
+    name: Compiler et vérifier l'APK Android staging
+    needs: deploy-staging
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      - name: Récupérer le code
-        uses: actions/checkout@v4
-
-      - name: Installer Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: '24'
           cache: npm
-
-      - name: Installer Java 21
-        uses: actions/setup-java@v4
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
-
-      - name: Installer Gradle
-        uses: gradle/actions/setup-gradle@v4
-
-      - name: Installer Android SDK
-        uses: android-actions/setup-android@v4
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: android-actions/setup-android@v4
         with:
           packages: 'platform-tools'
-
-      - name: Installer Android API 37.0 et Build Tools 37
+      - name: Installer Android API 37 et Build Tools 37
         run: |
           yes | sdkmanager --licenses >/dev/null || true
           sdkmanager --channel=3 --install 'platforms;android-37.0' 'build-tools;37.0.0' 'platform-tools'
           test -s "$ANDROID_HOME/platforms/android-37.0/android.jar"
           test -x "$ANDROID_HOME/build-tools/37.0.0/apksigner"
-
-      - name: Régénérer le lockfile incomplet puis installer proprement
+      - name: Vérifier le lockfile et installer le projet
         run: |
           npm install --package-lock-only --ignore-scripts --no-audit --no-fund
           npm run verify:lockfile
           npm ci --no-audit --no-fund
-
-      - name: Construire le bundle Web embarqué avec l'API en production
+      - name: Construire l'application embarquée avec l'API staging
         env:
-          VITE_METADATA_API_BASE_URL: https://threadlens.scholasync.com
+          VITE_METADATA_API_BASE_URL: https://threadlens-staging.mn4043607.workers.dev
         run: npm run build:android
-
-      - name: Générer et configurer le projet Android Capacitor
+      - name: Générer le projet Android Capacitor
         run: |
           npm run android:setup
           npx cap sync android
-
       - name: Compiler l'APK Debug
         working-directory: android
         run: ./gradlew --no-daemon assembleDebug
-
-      - name: Vérifier le paquet APK
+      - name: Vérifier l'APK
         run: |
           test -s android/app/build/outputs/apk/debug/app-debug.apk
           "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose android/app/build/outputs/apk/debug/app-debug.apk
           sha256sum android/app/build/outputs/apk/debug/app-debug.apk
-
-      - name: Publier l'APK comme artefact téléchargeable
+      - name: Publier l'APK staging
         uses: actions/upload-artifact@v4
         with:
-          name: threadlens-0.2.10-debug-apk
+          name: threadlens-staging-debug-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 14

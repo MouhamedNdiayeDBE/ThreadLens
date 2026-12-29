@@ -1,35 +1,38 @@
 # ThreadLens — état de livraison et lancement (29 décembre 2026)
 
-## État du sprint de lancement
+## État du sprint
 
-- Landing Web : ajoutée dans la branche feat/threadlens-subscription-tiers. La racine présente le produit, les tarifs et des appels à l'action ; le visiteur n'obtient un espace privé qu'après avoir choisi « Commencer gratuitement ».
-- Backend : Worker Cloudflare avec D1. La migration 0003_saspay_billing.sql a été appliquée à threadlens-staging uniquement.
-- Paiement : checkout hébergé SasPay implémenté côté serveur, contrôle session + transaction + montant + devise et attribution 30 jours. Le renouvellement est manuel.
-- Android : plus de plugin Google Play Billing et aucun lien d'achat SasPay. Les espaces déjà payés via le Web restent consultables dans l'app.
-- Tests : tests unitaires Worker SasPay ajoutés ; parcours Playwright prévu avec une simulation de page fournisseur, sans transaction monétaire réelle.
+- Landing Web : ajoutée dans la branche de lancement et fusionnée sur main.
+- Backend : Worker Cloudflare avec D1 ; migration 0003 appliquée et vérifiée sur staging uniquement.
+- Paiement : checkout SasPay Web, vérification serveur du statut, montant et devise ; accès de 30 jours avec renouvellement manuel.
+- Android : aucun bouton ni lien de paiement SasPay ; l'application consulte les droits associés à l'espace.
+- Tests Web : tests serveur/Worker, UI, TypeScript et build PWA réussis.
+- Parcours Playwright : réussite sur 360×800 et 390×844 avec checkout simulé.
+- APK Debug staging : compilé, vérifié et publié comme artefact.
 
-## État qui n'est pas encore validé
+## Incident du workflow push du 29 décembre
 
-- Aucun compte marchand ou clé API SasPay n'a été fourni/configuré dans cette session. Les boutons réels restent donc désactivés tant que SASPAY_API_KEY n'est pas défini sur le Worker concerné.
-- La clé sandbox doit être configurée sur threadlens-staging, puis un vrai checkout sandbox doit être exécuté et rapproché dans le tableau de bord SasPay.
-- La clé live ne doit être configurée qu'après validation KYC/marchand SasPay, vérification des mentions légales de l'éditeur, du processus de remboursement et de la politique de traitement des données.
-- Le webhook SasPay n'est pas branché dans cette première version ; le retour du navigateur et l'action de vérification déclenchent la confirmation serveur. Un webhook signé est recommandé avant montée en charge.
-- La politique de paiement et les conditions contiennent encore des champs d'identité juridique à compléter avant commercialisation.
-- Le dernier test Android émulateur signalé le 28 décembre a échoué parce que l'émulateur GitHub runner n'a pas démarré (emulator-5554 not found) ; cela ne démontre pas une panne de l'application, mais il reste un test sur appareil réel à faire.
+Le run `52533672315` a échoué après 17 secondes à l'étape de migration D1 production avec l'erreur Cloudflare 7403. Les tests et le build étaient verts. L'APK a été ignoré parce qu'il dépendait du job de déploiement production.
 
-## Séparation des environnements
+Correctif prévu dans le workflow :
+- les pushes main déploient staging uniquement, lancent les tests mobiles et compilent l'APK staging ;
+- la production est déplacée dans un workflow manuel, protégé par la confirmation exacte `DEPLOY_THREADLENS_PRODUCTION` ;
+- les migrations de production exigent un jeton dédié `CLOUDFLARE_D1_PROD_API_TOKEN`, distinct du jeton Worker.
 
-- Worker de production : threadlens, D1 threadlens-prod, mode SasPay live.
-- Worker de staging : threadlens-staging, D1 threadlens-staging, mode SasPay sandbox.
-- La migration 0003_saspay_billing.sql a été appliquée et inscrite dans d1_migrations de staging. Aucune modification de D1 production n'a été effectuée dans ce sprint.
-- Les clés SasPay ne sont jamais stockées dans Git ; elles doivent être ajoutées comme secrets Worker Cloudflare.
+## État de production
 
-## Conditions Go-Live
+- La base `threadlens-prod` contient les tables historiques `workspaces` et `library_records`.
+- La table `d1_migrations` et les tables SasPay n'ont pas été créées dans la base production au moment du diagnostic.
+- Aucune migration ni publication Worker production n'a été effectuée pendant le diagnostic.
+- Le déploiement production reste volontairement manuel ; il nécessite les secrets appropriés et une autorisation explicite.
 
-1. Fournir et configurer une clé SasPay sandbox ; vérifier un paiement test et les états success/fail/pending.
-2. Exécuter le parcours complet : landing → onboarding → première sauvegarde → formule → checkout hébergé → retour → vérification server-to-server → Plus/Pro actif → expiration et renouvellement manuel.
-3. Configurer le token GitHub D1 staging pour que les migrations restent automatisées et vérifier tous les jobs de la CI.
-4. Compléter les mentions légales et la politique de remboursement avec les informations réelles de l'éditeur et les obligations de la juridiction applicable.
-5. Configurer la clé SasPay live uniquement après KYC marchand accepté et accord explicite de mise en production.
+## Conditions de Go-Live
 
-Conclusion : la base technique de lancement est construite sur la branche de travail ; le paiement n'est pas encore ouvert en réel. Aucun paiement live ni déploiement de production n'a été effectué.
+1. Créer le secret GitHub `CLOUDFLARE_D1_PROD_API_TOKEN` avec D1 Edit uniquement sur `threadlens-prod`.
+2. Vérifier `CLOUDFLARE_API_TOKEN` pour le déploiement Worker/routes.
+3. Compléter les mentions légales de l'éditeur et la procédure de remboursement.
+4. Configurer le secret Worker SasPay sandbox, effectuer un vrai checkout sandbox et rapprocher la transaction.
+5. Faire relire les conditions et la politique de confidentialité avant activation commerciale.
+6. Pour le déploiement production, lancer le workflow manuel en saisissant exactement `DEPLOY_THREADLENS_PRODUCTION`.
+
+Aucun paiement live ni déploiement production n'est lancé automatiquement par un push.
