@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { Icon } from './Icon';
-import { DEFAULT_BILLING_PLANS, DEFAULT_BILLING_STATUS, type BillingCatalogue, type PlanId, type SubscriptionPlan } from '../billing/plans';
+import { DEFAULT_BILLING_PLANS, DEFAULT_BILLING_STATUS, type BillingCatalogue, type SubscriptionPlan } from '../billing/plans';
 import { useLibrary } from '../store';
 import * as db from '../storage/db';
 import { confirmSasPayCheckout, createSasPayCheckout, getBillingCatalogue } from '../services/workspace';
@@ -152,7 +152,7 @@ export function SubscriptionPlans() {
 
       {isNative ? (
         <div className="subscription-native-note">
-          <Icon name="shield-check" size={18}/>
+          <Icon name="lock" size={18}/>
           <div><strong>Gestion des accès sur Android</strong><p>Cette version Android permet de consulter les accès déjà associés à ta bibliothèque. Les paiements SasPay sont proposés uniquement sur le site Web, pas depuis l’application.</p></div>
         </div>
       ) : (
@@ -198,7 +198,7 @@ export function SubscriptionPlans() {
                 <div className="field"><label htmlFor="saspay-customer-email">Adresse e-mail</label><input id="saspay-customer-email" type="email" value={customerEmail} onChange={(event) => setCustomerEmail(event.target.value)} autoComplete="email" required maxLength={254}/></div>
               </div>
               <div className="row-buttons">
-                <button type="submit" className="button primary" disabled={busy || !paymentAvailable}>{busy ? 'Préparation du paiement…' : 'Continuer vers SasPay' } <Icon name="arrow-up-right" size={15}/></button>
+                <button type="submit" className="button primary" disabled={busy || !paymentAvailable}>{busy ? 'Préparation du paiement…' : 'Continuer vers SasPay' } <Icon name="external" size={15}/></button>
                 <button type="button" className="button" onClick={() => setSelectedPlan(null)} disabled={busy}>Annuler</button>
               </div>
             </form>
