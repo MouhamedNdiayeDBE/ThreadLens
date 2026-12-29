@@ -3,6 +3,33 @@ import { getPublicSasPayPlans, handleSasPayApi, isSasPayConfigured } from './sas
 
 const VERSION = '0.3.0';
 const MAX_BODY_BYTES = 8_192;
+const ROBOTS_TXT = [
+  'User-agent: *',
+  'Allow: /',
+  'Disallow: /api/',
+  'Sitemap: https://threadlens.scholasync.com/sitemap.xml',
+  '',
+].join('\n');
+
+const SITEMAP_XML = \`<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>https://threadlens.scholasync.com/</loc></url>
+  <url><loc>https://threadlens.scholasync.com/privacy/</loc></url>
+  <url><loc>https://threadlens.scholasync.com/support/</loc></url>
+  <url><loc>https://threadlens.scholasync.com/terms/</loc></url>
+</urlset>\`;
+
+function indexingResponse(request, body, contentType) {
+  return new Response(request.method === 'HEAD' ? null : body, {
+    status: 200,
+    headers: securityHeaders(new Headers({
+      'content-type': contentType,
+      'cache-control': 'public, max-age=3600, s-maxage=3600',
+      'x-robots-tag': 'all',
+    })),
+  });
+}
+
 const ALLOWED_ORIGINS = new Set([
   'https://threadlens.scholasync.com',
   'https://threadlens-staging.mn4043607.workers.dev',
@@ -524,6 +551,18 @@ export async function fetchHandler(request, env) {
     } catch {
       return jsonResponse({ error: 'Les tarifs ne sont pas disponibles pour le moment.' }, 503, origin);
     }
+  }
+
+  if (url.pathname === '/robots.txt' || url.pathname === '/sitemap.xml') {
+    if (request.method !== 'GET' && request.method !== 'HEAD') {
+      return new Response('Method not allowed', {
+        status: 405,
+        headers: securityHeaders(new Headers({ allow: 'GET, HEAD' })),
+      });
+    }
+    return url.pathname === '/robots.txt'
+      ? indexingResponse(request, ROBOTS_TXT, 'text/plain; charset=utf-8')
+      : indexingResponse(request, SITEMAP_XML, 'application/xml; charset=utf-8');
   }
 
   if (url.pathname === '/healthz') {
