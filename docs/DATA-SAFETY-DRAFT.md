@@ -45,16 +45,17 @@ Google définit la collecte comme la transmission de données hors de l’appare
 - Comparer la déclaration aux requêtes réseau réellement observées sur un APK final.
 
 
-## Abonnements Google Play — flux à intégrer à la déclaration avant toute publication payante
+## Paiements SasPay sur le Web — flux à déclarer et valider
 
-| Donnée / flux | Destination | Finalité | Conservation côté ThreadLens | À déclarer / vérifier |
+| Donnée / flux | Destination | Finalité | Conservation ThreadLens | Contrôle à réaliser |
 |---|---|---|---|---|
-| Jeton d'achat Google Play | API ThreadLens puis API Google Play Developer | Vérifier l'achat, son produit, son forfait et son statut | Empreinte SHA-256 et copie chiffrée AES-GCM dans D1 ; aucun jeton conservé en clair | Déclarer le jeton comme donnée liée aux achats / abonnements selon les catégories disponibles dans Play Console. Il s'agit d'un identifiant de transaction, pas d'une donnée de carte bancaire. |
-| Formule et état d'abonnement | Cloudflare D1 | Appliquer les limites Gratuit, Plus ou Pro et vérifier les droits au démarrage | Jusqu'à suppression de l'espace ; état et expiration réactualisés depuis Google Play | Déclarer l'historique d'achat / l'abonnement si le questionnaire le demande. |
-| Identifiant de commande Google Play | Cloudflare D1 | Référence d'assistance et de rapprochement de l'abonnement | Jusqu'à suppression de l'espace | Vérifier la catégorie « informations financières / historique d'achat » et la finalité exacte. |
+| Nom et e-mail saisis au checkout | API SasPay via Worker ThreadLens | Créer la session de paiement hébergée | Non stockés dans les tables ThreadLens dans cette version ; SasPay et les prestataires traitent ces données selon leurs propres conditions | Vérifier la notice SasPay et les finalités/retentions du prestataire de paiement choisi. |
+| Montant, devise, formule, référence de commande, session et transaction SasPay | Cloudflare D1, table workspace_payments | Rapprocher la commande, vérifier le montant/statut et fournir l'assistance | Jusqu'à suppression de l'espace ; les références de transaction et le statut restent conservés avec la commande | Classer comme informations liées à l'achat/paiement selon les catégories réellement proposées par le formulaire. |
+| Formule, dates et statut d'accès | Cloudflare D1, table workspace_entitlements | Appliquer le quota et l'expiration de 30 jours | Jusqu'à suppression de l'espace | Décrire comme statut d'accès payant, sans prétendre à un paiement récurrent. |
+| Clé API SasPay | Secret du Worker Cloudflare | Authentifier les appels serveur à SasPay | Secret géré dans Cloudflare, jamais en base D1 ni côté navigateur | Ne jamais inscrire la valeur dans le dépôt ou les logs. |
 
-- Les paiements, cartes et moyens de paiement sont collectés et traités par Google Play ; ThreadLens ne reçoit pas de numéro de carte ni de coordonnées bancaires.
-- Le serveur n'accorde jamais Plus ou Pro à partir du seul état déclaré par le client : il appelle purchases.subscriptionsv2.get de Google Play avant d'enregistrer le droit.
-- Le jeton est associé à l'espace à l'aide de obfuscatedExternalAccountId et le produit/base plan sont vérifiés avant toute activation.
-- Lors du chargement de la bibliothèque, le serveur peut revérifier le jeton chiffré auprès de Google Play afin d'actualiser les renouvellements, annulations et expirations.
-- Ne soumettre la déclaration Data safety définitive qu'après un test réseau d'un achat test et une vérification des flux réels du build Android final.
+- Les paiements et moyens de paiement sont saisis et traités par SasPay et les prestataires sélectionnés ; ThreadLens ne reçoit pas de numéro de carte ni de code Mobile Money.
+- Un retour navigateur n'active pas une formule : le Worker vérifie la session de checkout et la transaction auprès de SasPay, puis compare montant et devise à la commande.
+- Un paiement confirmé ouvre 30 jours d'accès ; le renouvellement est manuel et aucun prélèvement automatique n'est déclenché.
+- L'application Android ne propose pas de paiement SasPay ni de lien de contournement. Les accès acquis sur le Web restent consultables dans l'app.
+- Ne finaliser la déclaration Data safety qu'après tests sandbox/live, observation des flux réseau et vérification des données réellement reçues par SasPay et le prestataire.
