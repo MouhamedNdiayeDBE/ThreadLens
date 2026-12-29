@@ -1,5 +1,5 @@
 import type { Collection, Relation, SavedItem, SearchHistoryEntry, Settings } from '../models';
-import type { BillingStatus } from '../billing/plans';
+import type { BillingCatalogue, BillingStatus } from '../billing/plans';
 
 export interface WorkspaceCredentials {
   id: string;
@@ -115,17 +115,22 @@ export async function loadBillingStatus(credentials: WorkspaceCredentials): Prom
   return result.billing;
 }
 
-export async function verifyGooglePlaySubscription(
+export async function getBillingCatalogue(): Promise<BillingCatalogue> {
+  return request<BillingCatalogue>('/api/billing/plans');
+}
+
+export async function createSasPayCheckout(
   credentials: WorkspaceCredentials,
-  productId: string,
-  purchaseToken: string,
-): Promise<BillingStatus> {
-  const result = await request<{ billing: BillingStatus }>('/api/billing/google/verify', {
-    method: 'POST',
-    credentials,
-    body: { productId, purchaseToken },
-  });
-  return result.billing;
+  details: { plan: 'plus' | 'pro'; customerName: string; customerEmail: string },
+): Promise<{ payment: { id: string; status: string; checkoutUrl: string; amountXof: number; currency: 'XOF'; reused: boolean } }> {
+  return request('/api/billing/checkout', { method: 'POST', credentials, body: details });
+}
+
+export async function confirmSasPayCheckout(
+  credentials: WorkspaceCredentials,
+  checkoutId: string,
+): Promise<{ payment: { id: string; status: string }; billing?: BillingStatus }> {
+  return request('/api/billing/confirm', { method: 'POST', credentials, body: { checkoutId } });
 }
 
 export function hasLibraryData(library: CloudLibrary): boolean {
