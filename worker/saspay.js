@@ -180,6 +180,12 @@ async function createCheckout(env, workspace, origin, body, jsonResponse) {
     }, 409, origin);
   }
 
+  // Close stale open invoices before inserting a new one. The partial unique
+  // index covers statuses, not expires_at_ms, so filtering alone is not enough.
+  await env.DB.prepare(
+    "UPDATE workspace_payments SET status = 'EXPIRED' WHERE workspace_id = ? AND status IN ('CREATING', 'PENDING') AND expires_at_ms <= ?",
+  ).bind(workspace.id, now).run();
+
   // SasPay's hosted checkout endpoint does not accept Idempotency-Key.
   // Reuse one pending invoice per workspace instead of creating another session on retries.
   const pending = await readPendingPayment(env, workspace.id);
