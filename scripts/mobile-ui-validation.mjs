@@ -78,6 +78,65 @@ async function validateViewport(browser, width, height) {
   const httpFailures = [];
   let credentials = null;
   let workspaceDeleted = false;
+  let simulatedPlan = 'free';
+  const testCheckoutId = '4f6f77b1-31b5-47f5-a90a-c85fa5bb1642';
+
+  await page.route('**/api/billing/plans', (route) => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({
+      provider: 'saspay', currency: 'XOF', billingPeriodDays: 30, renewal: 'manual', paymentAvailable: true,
+      plans: [
+        { id: 'plus', name: 'Plus', amountXof: 1500, currency: 'XOF', billingPeriodDays: 30, limits: { items: 1000, collections: 30 }, audience: 'Bibliothèque qui grandit', benefits: [] },
+        { id: 'pro', name: 'Pro', amountXof: 4500, currency: 'XOF', billingPeriodDays: 30, limits: { items: 5000, collections: 100 }, audience: 'Usage intensif', benefits: [], highlighted: true }
+      ]
+    })
+  }));
+  await page.route('**/api/billing/status', (route) => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ billing: {
+      plan: simulatedPlan, expiresAt: simulatedPlan === 'free' ? null : Date.now() + 30 * 86400000,
+      subscriptionState: simulatedPlan === 'free' ? null : 'ACTIVE', autoRenewing: false, renewsManually: true,
+      billingAvailable: true, currency: 'XOF',
+      maxItems: simulatedPlan === 'free' ? 100 : 1000,
+      maxCollections: simulatedPlan === 'free' ? 3 : 30,
+      pendingPayment: null
+    }})
+  }));
+  await page.route('**/api/billing/checkout', (route) => route.fulfill({
+    status: 201,
+    contentType: 'application/json',
+    body: JSON.stringify({ payment: {
+      id: testCheckoutId, status: 'PENDING',
+      checkoutUrl: 'https://checkout.saspay.test/checkout/demo?return_to=' + encodeURIComponent(baseUrl + '/#/settings?billing_checkout=' + testCheckoutId),
+      amountXof: 1500, currency: 'XOF', reused: false
+    }})
+  }));
+  await page.route('https://checkout.saspay.test/**', async (route) => {
+    const checkoutUrl = new URL(route.request().url());
+    const returnTo = checkoutUrl.searchParams.get('return_to') || baseUrl + '/#/settings';
+    await route.fulfill({
+      status: 200,
+      contentType: 'text/html',
+      body: `<!doctype html><html lang="fr"><meta charset="utf-8"><title>SasPay QA</title><body style="font-family:system-ui;padding:2rem"><h1>Paiement SasPay de test</h1><p>Simulation locale du retour fournisseur ; aucun montant réel n’est débité.</p><button id="simulate-paid">Simuler un paiement confirmé</button><script>document.getElementById('simulate-paid').addEventListener('click',()=>{window.location.href=${JSON.stringify(returnTo)}})</script></body></html>`
+    });
+  });
+  await page.route('**/api/billing/confirm', async (route) => {
+    simulatedPlan = 'plus';
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        payment: { id: testCheckoutId, status: 'PAID' },
+        billing: {
+          plan: 'plus', expiresAt: Date.now() + 30 * 86400000, subscriptionState: 'ACTIVE',
+          autoRenewing: false, renewsManually: true, billingAvailable: true, currency: 'XOF',
+          maxItems: 1000, maxCollections: 30, pendingPayment: null
+        }
+      })
+    });
+  });
   page.on('pageerror', (error) => errors.push(error.message));
   page.on('response', async (response) => {
     if (response.status() < 400) return;
@@ -93,6 +152,9 @@ async function validateViewport(browser, width, height) {
   try {
     const response = await page.goto(baseUrl, { waitUntil: 'networkidle', timeout: 60_000 });
     assert.equal(response?.status(), 200, 'Staging web app must load');
+    await page.getByRole('heading', { name: 'Le lien est facile à garder.' }).waitFor({ timeout: 20_000 });
+    await page.screenshot({ path: path.join(outputDir, 'threadlens-' + width + 'x' + height + '-landing.png'), fullPage: true });
+    await page.getByRole('button', { name: /Commencer gratuitement/ }).first().tap();
     await page.getByRole('heading', { name: 'Les bonnes trouvailles méritent d’être retrouvées.' }).waitFor({ timeout: 20_000 });
     await page.screenshot({ path: path.join(outputDir, 'threadlens-' + width + 'x' + height + '-onboarding.png'), fullPage: true });
     if (width === 360) {
@@ -165,20 +227,20 @@ async function validateViewport(browser, width, height) {
     await page.screenshot({ path: path.join(outputDir, 'threadlens-' + width + 'x' + height + '-paywall.png'), fullPage: true });
     await paywallButton.tap();
     await page.getByRole('heading', { name: 'Abonnements ThreadLens' }).waitFor();
-    await page.getByText('1,99 $US', { exact: true }).waitFor();
-    await page.getByText('5,99 $US', { exact: true }).waitFor();
+    await page.getByText(/1.?500/).first().waitFor();
+    await page.getByText(/4.?500/).first().waitFor();
     await page.getByText(/1.?000 contenus maximum/).waitFor();
     await page.getByText(/5.?000 contenus maximum/).waitFor();
-    const plusPlan = page.locator('.subscription-plan').filter({ hasText: 'ThreadLens Plus' });
-    const proPlan = page.locator('.subscription-plan').filter({ hasText: 'ThreadLens Pro' });
-    assert.equal(await plusPlan.getByRole('button', { name: 'Disponible dans l’application Android' }).isDisabled(), true,
-      'Web checkout must stay disabled until a supported web payment provider is configured');
-    assert.equal(await proPlan.getByRole('button', { name: 'Disponible dans l’application Android' }).isDisabled(), true,
-      'Web checkout must stay disabled until a supported web payment provider is configured');
-    await page.locator('.mobile-brand').tap();
-    await page.getByRole('heading', { name: 'Bibliothèque' }).waitFor();
-    await page.getByRole('button', { name: 'Pas maintenant' }).tap();
-    await page.getByText('DEUX FORMULES · BIENTÔT DISPONIBLES').waitFor({ state: 'detached' });
+    await page.getByRole('button', { name: 'Choisir Plus' }).tap();
+    await page.locator('#saspay-customer-name').fill('ThreadLens QA');
+    await page.locator('#saspay-customer-email').fill('qa@example.com');
+    await page.getByRole('button', { name: /Continuer vers SasPay/ }).tap();
+    await page.getByRole('heading', { name: 'Paiement SasPay de test' }).waitFor({ timeout: 15_000 });
+    await page.getByRole('button', { name: 'Simuler un paiement confirmé' }).click();
+    await page.getByText(/Paiement confirmé/).waitFor({ timeout: 15_000 });
+    await page.getByText('ThreadLens Plus', { exact: false }).first().waitFor();
+    assert.equal(simulatedPlan, 'plus', 'The mocked provider confirmation must activate Plus after server verification');
+    await page.screenshot({ path: path.join(outputDir, 'threadlens-' + width + 'x' + height + '-paid.png'), fullPage: true });
 
     const evidence = path.join(outputDir, 'threadlens-' + width + 'x' + height + '.png');
     await page.screenshot({ path: evidence, fullPage: true });
