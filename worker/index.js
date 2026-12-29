@@ -1,4 +1,5 @@
 import { extractPageMetadata } from './metadata.js';
+import { getPublicSasPayPlans, handleSasPayApi, isSasPayConfigured } from './saspay.js';
 
 const VERSION = '0.3.0';
 const MAX_BODY_BYTES = 8_192;
@@ -111,12 +112,6 @@ const PLAN_LIMITS = {
   plus: { items: 1_000, collections: 30 },
   pro: { items: 5_000, collections: 100 },
 };
-const GOOGLE_PLAY_PRODUCTS = {
-  threadlens_plus: 'plus',
-  threadlens_pro: 'pro',
-};
-const GOOGLE_PLAY_DEFAULT_PACKAGE = 'com.scholasync.threadlens';
-const GOOGLE_PLAY_BASE_PLAN_ID = 'monthly';
 
 function workspaceProfile(row) {
   return {
@@ -268,227 +263,32 @@ async function checkProjectedQuota(env, workspaceId, upserts, removals, limits, 
 
 async function getStoredSubscription(env, workspaceId) {
   return env.DB.prepare(
-    'SELECT plan, product_id, purchase_token_hash, purchase_token_encrypted, subscription_state, expires_at_ms, auto_renewing, order_id FROM workspace_subscriptions WHERE workspace_id = ? LIMIT 1',
+    'SELECT workspace_id, plan, starts_at_ms, expires_at_ms, status, last_payment_id FROM workspace_entitlements WHERE workspace_id = ? LIMIT 1',
   ).bind(workspaceId).first();
 }
 
-function billingSummary(env, subscription) {
-  const expiry = subscription?.expires_at_ms == null ? null : Number(subscription.expires_at_ms);
-  const state = subscription?.subscription_state ?? null;
-  const storeConfigured = Boolean(env.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON && env.GOOGLE_PLAY_TOKEN_ENCRYPTION_KEY);
-  const entitled = Boolean(
-    subscription &&
+function billingSummary(env, entitlement) {
+  const expiry = entitlement?.expires_at_ms == null ? null : Number(entitlement.expires_at_ms);
+  const active = Boolean(
+    entitlement &&
     expiry !== null &&
     expiry > Date.now() &&
-    ['SUBSCRIPTION_STATE_ACTIVE', 'SUBSCRIPTION_STATE_IN_GRACE_PERIOD', 'SUBSCRIPTION_STATE_CANCELED'].includes(state),
+    entitlement.status === 'ACTIVE' &&
+    (entitlement.plan === 'plus' || entitlement.plan === 'pro'),
   );
-  const plan = entitled && (subscription.plan === 'plus' || subscription.plan === 'pro') ? subscription.plan : 'free';
+  const plan = active ? entitlement.plan : 'free';
   const limits = PLAN_LIMITS[plan];
   return {
     plan,
     expiresAt: expiry,
-    subscriptionState: state,
-    autoRenewing: entitled && Boolean(subscription.auto_renewing),
-    billingAvailable: storeConfigured,
+    subscriptionState: active ? 'ACTIVE' : entitlement ? 'EXPIRED' : null,
+    autoRenewing: false,
+    renewsManually: true,
+    billingAvailable: isSasPayConfigured(env),
+    currency: 'XOF',
     maxItems: limits.items,
     maxCollections: limits.collections,
   };
-}
-
-function base64Url(value) {
-  const bytes = typeof value === 'string' ? new TextEncoder().encode(value) : value;
-  let binary = '';
-  for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary).replaceAll('=', '').replaceAll('+', '-').replaceAll('/', '_');
-}
-
-function decodeBase64(value) {
-  const normalized = String(value).replaceAll('-', '+').replaceAll('_', '/');
-  const padded = normalized + '='.repeat((4 - normalized.length % 4) % 4);
-  return Uint8Array.from(atob(padded), (char) => char.charCodeAt(0));
-}
-
-async function googlePlayTokenEncryptionKey(env) {
-  if (!env.GOOGLE_PLAY_TOKEN_ENCRYPTION_KEY) {
-    throw Object.assign(new Error('La clé de chiffrement des jetons Google Play n’est pas configurée.'), { statusCode: 503 });
-  }
-  const raw = decodeBase64(env.GOOGLE_PLAY_TOKEN_ENCRYPTION_KEY);
-  if (raw.byteLength !== 32) {
-    throw Object.assign(new Error('La clé de chiffrement Google Play doit contenir 32 octets encodés en Base64.'), { statusCode: 503 });
-  }
-  return crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']);
-}
-
-async function encryptGooglePlayToken(env, purchaseToken) {
-  const key = await googlePlayTokenEncryptionKey(env);
-  const iv = crypto.getRandomValues(new Uint8Array(12));
-  const encrypted = await crypto.subtle.encrypt(
-    { name: 'AES-GCM', iv },
-    key,
-    new TextEncoder().encode(purchaseToken),
-  );
-  return base64Url(iv) + '.' + base64Url(new Uint8Array(encrypted));
-}
-
-async function decryptGooglePlayToken(env, encryptedValue) {
-  const [encodedIv, encodedPayload, extra] = String(encryptedValue || '').split('.');
-  if (!encodedIv || !encodedPayload || extra) {
-    throw Object.assign(new Error('Le jeton Google Play chiffré est invalide.'), { statusCode: 503 });
-  }
-  const key = await googlePlayTokenEncryptionKey(env);
-  const decrypted = await crypto.subtle.decrypt(
-    { name: 'AES-GCM', iv: decodeBase64(encodedIv) },
-    key,
-    decodeBase64(encodedPayload),
-  );
-  return new TextDecoder().decode(decrypted);
-}
-
-async function getGooglePlayAccessToken(env) {
-  if (!env.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON) {
-    throw Object.assign(new Error('La validation Google Play n’est pas configurée côté serveur.'), { statusCode: 503 });
-  }
-  let account;
-  try { account = JSON.parse(env.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON); }
-  catch { throw Object.assign(new Error('La configuration du compte de service Google Play est invalide.'), { statusCode: 503 }); }
-  if (!account?.client_email || !account?.private_key) {
-    throw Object.assign(new Error('La configuration du compte de service Google Play est incomplète.'), { statusCode: 503 });
-  }
-
-  const privateKey = String(account.private_key)
-    .replace('-----BEGIN PRIVATE KEY-----', '')
-    .replace('-----END PRIVATE KEY-----', '')
-    .replace(/\s/g, '');
-  const der = Uint8Array.from(atob(privateKey), (char) => char.charCodeAt(0));
-  const key = await crypto.subtle.importKey(
-    'pkcs8',
-    der,
-    { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' },
-    false,
-    ['sign'],
-  );
-  const issuedAt = Math.floor(Date.now() / 1000);
-  const header = await base64Url(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
-  const payload = await base64Url(JSON.stringify({
-    iss: account.client_email,
-    scope: 'https://www.googleapis.com/auth/androidpublisher',
-    aud: 'https://oauth2.googleapis.com/token',
-    iat: issuedAt,
-    exp: issuedAt + 3_600,
-  }));
-  const unsigned = header + '.' + payload;
-  const signature = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', key, new TextEncoder().encode(unsigned));
-  const assertion = unsigned + '.' + await base64Url(new Uint8Array(signature));
-
-  let response;
-  try {
-    response = await fetch('https://oauth2.googleapis.com/token', {
-      method: 'POST',
-      headers: { 'content-type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({
-        grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
-        assertion,
-      }),
-    });
-  } catch {
-    throw Object.assign(new Error('Le service de validation Google Play est injoignable.'), { statusCode: 502 });
-  }
-  const result = await response.json().catch(() => ({}));
-  if (!response.ok || typeof result.access_token !== 'string') {
-    throw Object.assign(new Error('Google Play n’a pas accepté les identifiants du serveur.'), { statusCode: 502 });
-  }
-  return result.access_token;
-}
-
-async function verifyGooglePlayPurchase(env, productId, purchaseToken, expectedWorkspaceId, allowInactive = false) {
-  const plan = GOOGLE_PLAY_PRODUCTS[productId];
-  if (!plan) throw Object.assign(new Error('Identifiant de produit Google Play inconnu.'), { statusCode: 400 });
-  if (typeof expectedWorkspaceId !== 'string' || !expectedWorkspaceId) {
-    throw Object.assign(new Error('Espace ThreadLens manquant pour associer cet achat.'), { statusCode: 400 });
-  }
-  if (typeof purchaseToken !== 'string' || purchaseToken.length < 10 || purchaseToken.length > 2_048) {
-    throw Object.assign(new Error('Jeton d’achat Google Play invalide.'), { statusCode: 400 });
-  }
-  const accessToken = await getGooglePlayAccessToken(env);
-  const packageName = env.GOOGLE_PLAY_PACKAGE_NAME || GOOGLE_PLAY_DEFAULT_PACKAGE;
-  const endpoint = 'https://androidpublisher.googleapis.com/androidpublisher/v3/applications/' +
-    encodeURIComponent(packageName) + '/purchases/subscriptionsv2/tokens/' + encodeURIComponent(purchaseToken);
-  let response;
-  try {
-    response = await fetch(endpoint, { headers: { authorization: 'Bearer ' + accessToken, accept: 'application/json' } });
-  } catch {
-    throw Object.assign(new Error('L’API Google Play est temporairement injoignable.'), { statusCode: 502 });
-  }
-  const purchase = await response.json().catch(() => ({}));
-  if (response.status === 404 || response.status === 400) {
-    throw Object.assign(new Error('Jeton d’achat Google Play invalide ou introuvable.'), { statusCode: 400 });
-  }
-  if (!response.ok) {
-    throw Object.assign(new Error('Google Play n’a pas pu confirmer cet achat.'), { statusCode: 502 });
-  }
-
-  const accountId = purchase.externalAccountIdentifiers?.obfuscatedExternalAccountId;
-  if (accountId !== expectedWorkspaceId) {
-    throw Object.assign(new Error('Cet achat Google Play n’est pas associé à cette bibliothèque ThreadLens.'), { statusCode: 403 });
-  }
-  const lineItem = (Array.isArray(purchase.lineItems) ? purchase.lineItems : [])
-    .find((item) => item.productId === productId && item.offerDetails?.basePlanId === GOOGLE_PLAY_BASE_PLAN_ID);
-  if (!lineItem) throw Object.assign(new Error('Cet achat ne correspond pas au produit et au forfait mensuel ThreadLens attendus.'), { statusCode: 400 });
-
-  const expiry = Date.parse(lineItem.expiryTime || '');
-  const state = purchase.subscriptionState || 'SUBSCRIPTION_STATE_UNSPECIFIED';
-  if (!Number.isFinite(expiry)) throw Object.assign(new Error('La date d’expiration fournie par Google Play est invalide.'), { statusCode: 502 });
-  const active = ['SUBSCRIPTION_STATE_ACTIVE', 'SUBSCRIPTION_STATE_IN_GRACE_PERIOD', 'SUBSCRIPTION_STATE_CANCELED'].includes(state) && expiry > Date.now();
-  if (!allowInactive && !active) {
-    throw Object.assign(new Error('Cet abonnement Google Play n’est pas actif.'), { statusCode: 402 });
-  }
-  return {
-    plan,
-    productId,
-    purchaseTokenHash: await sha256Hex(purchaseToken),
-    subscriptionState: state,
-    expiresAt: expiry,
-    autoRenewing: active && Boolean(lineItem.autoRenewingPlan?.autoRenewEnabled),
-    orderId: lineItem.latestSuccessfulOrderId || purchase.latestOrderId || null,
-    active,
-  };
-}
-
-async function refreshGooglePlaySubscriptionStatus(env, workspaceId, subscription) {
-  if (!subscription?.purchase_token_encrypted ||
-      !env.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON ||
-      !env.GOOGLE_PLAY_TOKEN_ENCRYPTION_KEY) return subscription;
-  try {
-    const purchaseToken = await decryptGooglePlayToken(env, subscription.purchase_token_encrypted);
-    const verified = await verifyGooglePlayPurchase(
-      env,
-      subscription.product_id,
-      purchaseToken,
-      workspaceId,
-      true,
-    );
-    await env.DB.prepare(
-      'UPDATE workspace_subscriptions SET plan = ?, subscription_state = ?, expires_at_ms = ?, auto_renewing = ?, order_id = ?, updated_at = ? WHERE workspace_id = ?',
-    ).bind(
-      verified.plan,
-      verified.subscriptionState,
-      verified.expiresAt,
-      verified.autoRenewing ? 1 : 0,
-      verified.orderId,
-      Date.now(),
-      workspaceId,
-    ).run();
-    return getStoredSubscription(env, workspaceId);
-  } catch (error) {
-    // Invalid/revoked tokens lose entitlement; temporary Google/API errors retain the last verified state.
-    if (error?.statusCode === 400 || error?.statusCode === 403 || error?.statusCode === 402) {
-      await env.DB.prepare(
-        "UPDATE workspace_subscriptions SET subscription_state = 'SUBSCRIPTION_STATE_EXPIRED', expires_at_ms = 0, auto_renewing = 0, updated_at = ? WHERE workspace_id = ?",
-      ).bind(Date.now(), workspaceId).run();
-      return getStoredSubscription(env, workspaceId);
-    }
-    return subscription;
-  }
 }
 
 async function handleWorkspaceApi(request, env, origin, pathname) {
@@ -529,30 +329,8 @@ async function handleWorkspaceApi(request, env, origin, pathname) {
     const workspace = await authenticateWorkspace(request, env);
     if (!workspace) return jsonResponse({ error: 'Clé de bibliothèque manquante ou invalide.' }, 401, origin);
 
-    if (pathname === '/api/billing/status' && request.method === 'GET') {
-      let subscription = await getStoredSubscription(env, workspace.id);
-      if (subscription) subscription = await refreshGooglePlaySubscriptionStatus(env, workspace.id, subscription);
-      return jsonResponse({ billing: billingSummary(env, subscription) }, 200, origin);
-    }
-
-    if (pathname === '/api/billing/google/verify' && request.method === 'POST') {
-      const body = await readWorkspaceJson(request);
-      const productId = typeof body.productId === 'string' ? body.productId : '';
-      const purchaseToken = typeof body.purchaseToken === 'string' ? body.purchaseToken : '';
-      const verified = await verifyGooglePlayPurchase(env, productId, purchaseToken, workspace.id);
-      const existingOwner = await env.DB.prepare(
-        'SELECT workspace_id FROM workspace_subscriptions WHERE purchase_token_hash = ? LIMIT 1',
-      ).bind(verified.purchaseTokenHash).first();
-      if (existingOwner && existingOwner.workspace_id !== workspace.id) {
-        return jsonResponse({ error: 'Cet achat est déjà associé à une autre bibliothèque.' }, 409, origin);
-      }
-      const encryptedToken = await encryptGooglePlayToken(env, purchaseToken);
-      const now = Date.now();
-      await env.DB.prepare(
-        'INSERT INTO workspace_subscriptions (workspace_id, plan, product_id, purchase_token_hash, purchase_token_encrypted, subscription_state, expires_at_ms, auto_renewing, order_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(workspace_id) DO UPDATE SET plan = excluded.plan, product_id = excluded.product_id, purchase_token_hash = excluded.purchase_token_hash, purchase_token_encrypted = excluded.purchase_token_encrypted, subscription_state = excluded.subscription_state, expires_at_ms = excluded.expires_at_ms, auto_renewing = excluded.auto_renewing, order_id = excluded.order_id, updated_at = excluded.updated_at',
-      ).bind(workspace.id, verified.plan, verified.productId, verified.purchaseTokenHash, encryptedToken, verified.subscriptionState, verified.expiresAt, verified.autoRenewing ? 1 : 0, verified.orderId, now, now).run();
-      const subscription = await getStoredSubscription(env, workspace.id);
-      return jsonResponse({ billing: billingSummary(env, subscription) }, 200, origin);
+    if (pathname.startsWith('/api/billing/')) {
+      return handleSasPayApi({ request, env, origin, pathname, workspace, jsonResponse, readWorkspaceJson });
     }
 
     if (pathname === '/api/workspace' && request.method === 'GET') {
@@ -726,6 +504,17 @@ function assetHeaders(response, pathname) {
 export async function fetchHandler(request, env) {
   const url = new URL(request.url);
   const origin = request.headers.get('origin') || '';
+
+  if (url.pathname === '/api/billing/plans') {
+    if (origin && !ALLOWED_ORIGINS.has(origin)) return jsonResponse({ error: 'Origine non autorisée.' }, 403);
+    if (request.method === 'OPTIONS') return jsonResponse({}, 204, origin);
+    if (request.method !== 'GET') return jsonResponse({ error: 'Méthode non autorisée.' }, 405, origin);
+    try {
+      return jsonResponse(getPublicSasPayPlans(env), 200, origin);
+    } catch {
+      return jsonResponse({ error: 'Les tarifs ne sont pas disponibles pour le moment.' }, 503, origin);
+    }
+  }
 
   if (url.pathname === '/healthz') {
     if (request.method !== 'GET' && request.method !== 'HEAD') {
