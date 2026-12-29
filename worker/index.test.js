@@ -423,9 +423,12 @@ test('returns free billing by default and rejects Play verification without serv
     expiresAt: null,
     subscriptionState: null,
     autoRenewing: false,
+    renewsManually: true,
     billingAvailable: false,
+    currency: 'XOF',
     maxItems: 100,
     maxCollections: 3,
+    pendingPayment: null,
   });
 
   const verification = await fetchHandler(new Request(origin + '/api/billing/google/verify', {
