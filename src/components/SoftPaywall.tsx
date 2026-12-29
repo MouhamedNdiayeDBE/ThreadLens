@@ -1,4 +1,5 @@
 import { Icon } from './Icon';
+import { Capacitor } from '@capacitor/core';
 import { useLibrary } from '../store';
 
 export function SoftPaywall() {
@@ -7,7 +8,7 @@ export function SoftPaywall() {
     items.length >= 8 &&
     (!paywallDismissedUntil || paywallDismissedUntil <= Date.now());
 
-  if (!visible) return null;
+  if (!visible || Capacitor.isNativePlatform()) return null;
 
   return (
     <aside className="soft-paywall" aria-labelledby="soft-paywall-title">
@@ -28,7 +29,7 @@ export function SoftPaywall() {
             </button>
             <button type="button" className="link-button" onClick={() => void dismissPaywall()}>Pas maintenant</button>
           </div>
-          <p className="soft-paywall-note">Les offres payantes sont proposées dans l’application Android lorsque Google Play et la validation serveur sont disponibles. Tes contenus existants ne sont jamais supprimés lors d’un changement de formule.</p>
+          <p className="soft-paywall-note">Les formules supérieures sont proposées sur le site Web via SasPay. Chaque paiement ouvre 30 jours d’accès, sans prélèvement automatique. Tes contenus existants ne sont jamais supprimés.</p>
         </div>
       </div>
       <button type="button" className="soft-paywall-close" onClick={() => void dismissPaywall()} aria-label="Masquer cette proposition"><Icon name="x" size={16} /></button>
