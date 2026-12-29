@@ -168,9 +168,9 @@ test('serves real crawler directives and an XML sitemap (not the SPA fallback)',
   assert.match(sitemap.headers.get('content-type') || '', /^application\/xml(?:;|$)/);
   const xml = await sitemap.text();
   assert.match(xml, /^<\?xml version="1\.0" encoding="UTF-8"\?>/);
-  assert.match(xml, /<loc>https:\/\/threadlens\.scholasync\.com\/privacy<\/>/);
-  assert.match(xml, /<loc>https:\/\/threadlens\.scholasync\.com\/support<\/>/);
-  assert.match(xml, /<loc>https:\/\/threadlens\.scholasync\.com\/terms\/<\/>/);
+  assert.match(xml, /<loc>https:\/\/threadlens\.scholasync\.com\/privacy\/<\/loc>/);
+  assert.match(xml, /<loc>https:\/\/threadlens\.scholasync\.com\/support\/<\/loc>/);
+  assert.match(xml, /<loc>https:\/\/threadlens\.scholasync\.com\/terms\/<\/loc>/);
   assert.doesNotMatch(xml, /<!doctype html>/i);
 
   const head = await fetchHandler(new Request('https://threadlens.scholasync.com/sitemap.xml', { method: 'HEAD' }), env);
