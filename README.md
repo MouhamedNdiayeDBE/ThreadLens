@@ -1,6 +1,13 @@
-# ThreadLens 0.2.6
+# ThreadLens 0.2.10 — Web + Android
 
 ThreadLens est une bibliothèque personnelle pour enregistrer, annoter, organiser et retrouver des liens. Cloudflare D1 conserve les espaces et les fiches ; IndexedDB sert de cache local et de file de synchronisation hors connexion. Aucun compte e-mail n'est nécessaire : chaque espace utilise une clé privée dont seule l'empreinte est conservée côté serveur.
+
+## Parcours public et application
+
+- La racine / sert la landing page publique et les tarifs XOF.
+- Le bouton « Commencer gratuitement » ouvre l'application hash-routed et son onboarding ; aucun espace n'est créé tant que le visiteur n'entre pas dans l'application.
+- /terms/, /privacy et /support sont des pages publiques.
+- Le checkout SasPay est réservé au site Web. Android affiche les droits actifs mais ne propose aucun achat SasPay ni lien externe.
 
 ## Développement web
 
@@ -65,6 +72,12 @@ Le fichier variable Inter n'était pas présent dans l'archive fournie ; quatre 
 ## Déploiement Cloudflare
 
 Voir `docs/CLOUDFLARE-DEPLOY.md`. Le workflow `.github/workflows/deploy-threadlens.yml` publie le Worker et ses assets, vérifie le domaine en HTTPS, puis construit l’APK Debug. Il faut créer le secret GitHub `CLOUDFLARE_API_TOKEN` avec les droits Cloudflare documentés. Les anciens fichiers Caddy/systemd de l’archive VPS ont été retirés du dépôt : ils ne sont pas utilisés par la production Cloudflare.
+
+## Paiement SasPay
+
+Le site Web peut ouvrir un checkout SasPay hébergé. Le Worker vérifie la session, la transaction, le montant et la devise avant d'accorder 30 jours d'accès. Le renouvellement est manuel ; aucune charge automatique n'est configurée. Les prix de lancement proposés sont 1 500 XOF (Plus) et 4 500 XOF (Pro), modifiables via SASPAY_PLUS_AMOUNT_XOF et SASPAY_PRO_AMOUNT_XOF.
+
+Secrets Worker à configurer séparément : SASPAY_API_KEY sandbox sur staging et live sur production. La disponibilité effective exige un compte marchand SasPay validé et une clé correspondant au mode configuré. Voir docs/CLOUDFLARE-DEPLOY.md et docs/SASPAY-INTEGRATION-FR.md.
 
 ## Fichiers de livraison
 
