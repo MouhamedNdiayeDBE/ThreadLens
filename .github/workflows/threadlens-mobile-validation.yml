@@ -5,6 +5,8 @@ on:
   push:
     branches:
       - feat/threadlens-d1-mobile-onboarding
+      - feat/threadlens-subscription-tiers
+      - feat/threadlens-experience-polish
   workflow_dispatch:
 
 permissions:
@@ -17,6 +19,7 @@ concurrency:
 env:
   CLOUDFLARE_ACCOUNT_ID: d7fdb76575ab4fbc507cfd4d0e7859e9
   THREADLENS_STAGING_URL: https://threadlens-staging.mn4043607.workers.dev
+  CLOUDFLARE_D1_STAGING_API_TOKEN: ${{ secrets.CLOUDFLARE_D1_STAGING_API_TOKEN }}
 
 jobs:
   deploy-staging:
@@ -37,14 +40,20 @@ jobs:
             echo "CLOUDFLARE_API_TOKEN is missing; staging deploy was not attempted." >&2
             exit 1
           }
-      - name: Install dependencies
-        run: npm ci --no-audit --no-fund
+      - name: Verify lockfile and install dependencies
+        run: |
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          npm run verify:lockfile
+          npm ci --no-audit --no-fund
       - name: Build PWA for staging
         env:
           VITE_METADATA_API_BASE_URL: https://threadlens-staging.mn4043607.workers.dev
         run: npm run build
-      - name: Confirm the isolated staging schema exists
-        run: echo "threadlens-staging D1 schema is provisioned separately; production D1 is not touched."
+      - name: Apply pending D1 migrations to staging when the scoped token is configured
+        if: ${{ env.CLOUDFLARE_D1_STAGING_API_TOKEN != '' }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_D1_STAGING_API_TOKEN }}
+        run: npx --yes wrangler@4 d1 migrations apply threadlens-staging --remote --env staging --config wrangler.toml
       - name: Deploy staging Worker only
         run: npx --yes wrangler@4 deploy --env staging --config wrangler.toml
       - name: Verify staging health and API
@@ -57,6 +66,8 @@ jobs:
             --data '{"url":"http://127.0.0.1","platform":"web"}' \
             "$THREADLENS_STAGING_URL/api/metadata")"
           test "$status" = "422"
+          plans="$(curl --fail --silent --show-error "$THREADLENS_STAGING_URL/api/billing/plans")"
+          grep -q '"currency":"XOF"' <<<"$plans"
 
   mobile-web:
     name: Touch UI tests at 360px and 390px
@@ -69,8 +80,10 @@ jobs:
         with:
           node-version: '22'
           cache: npm
-      - name: Install dependencies and Playwright
+      - name: Verify lockfile, install dependencies and Playwright
         run: |
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          npm run verify:lockfile
           npm ci --no-audit --no-fund
           npm install --no-save --package-lock=false playwright
           npx playwright install --with-deps chromium
@@ -110,10 +123,11 @@ jobs:
           sdkmanager --channel=3 --install 'platforms;android-37.0' 'build-tools;37.0.0' 'platform-tools'
           test -s "$ANDROID_HOME/platforms/android-37.0/android.jar"
           test -x "$ANDROID_HOME/build-tools/37.0.0/apksigner"
-      - name: Install project dependencies
+      - name: Verify lockfile and install project dependencies
         run: |
-          npm ci --no-audit --no-fund
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
           npm run verify:lockfile
+          npm ci --no-audit --no-fund
       - name: Build bundled WebView app for staging API
         env:
           VITE_METADATA_API_BASE_URL: https://threadlens-staging.mn4043607.workers.dev

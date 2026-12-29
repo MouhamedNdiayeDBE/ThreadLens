@@ -1,4 +1,5 @@
 import { extractPageMetadata } from './metadata.js';
+import { getPublicSasPayPlans, handleSasPayApi, isSasPayConfigured } from './saspay.js';
 
 const VERSION = '0.3.0';
 const MAX_BODY_BYTES = 8_192;
@@ -101,10 +102,16 @@ async function handleMetadata(request, env, origin) {
 }
 
 
-const WORKSPACE_BODY_LIMIT = 1_048_576;
+const WORKSPACE_BODY_LIMIT = 8_388_608;
 const RECORD_TYPES = new Set(['item', 'collection', 'relation', 'settings', 'history']);
-const MAX_LIBRARY_RECORDS = 500;
+const MAX_LIBRARY_RECORDS = 12_000;
+const MAX_LIBRARY_RESPONSE_RECORDS = 12_000;
 const DEFAULT_LIBRARY_SETTINGS = { viewMode: 'cards', saveSearchHistory: true, theme: 'light' };
+const PLAN_LIMITS = {
+  free: { items: 100, collections: 3 },
+  plus: { items: 1_000, collections: 30 },
+  pro: { items: 5_000, collections: 100 },
+};
 
 function workspaceProfile(row) {
   return {
@@ -157,7 +164,7 @@ async function getWorkspaceByToken(env, token) {
   if (!env.DB || typeof token !== 'string' || !/^[a-f0-9]{64}$/i.test(token)) return null;
   const tokenHash = await sha256Hex(token.toLowerCase());
   return env.DB.prepare(
-    'SELECT id, created_at, onboarding_completed_at, onboarding_focus, paywall_dismissed_until, plus_interest_at FROM workspaces WHERE token_hash = ? LIMIT 1',
+    'SELECT id, created_at, onboarding_completed_at, onboarding_focus, paywall_dismissed_until, plus_interest_at, library_migrated_at FROM workspaces WHERE token_hash = ? LIMIT 1',
   ).bind(tokenHash).first();
 }
 
@@ -218,6 +225,72 @@ async function writeRecords(env, workspaceId, upserts, removals = []) {
   if (statements.length) await env.DB.batch(statements);
 }
 
+async function loadQuotaRows(env, workspaceId) {
+  const result = await env.DB.prepare(
+    "SELECT record_type, record_id FROM library_records WHERE workspace_id = ? AND record_type IN ('item', 'collection')",
+  ).bind(workspaceId).all();
+  return result.results || [];
+}
+
+async function checkProjectedQuota(env, workspaceId, upserts, removals, limits, allowLegacyMigration = false) {
+  const currentRows = await loadQuotaRows(env, workspaceId);
+  const current = new Map(currentRows.map((row) => [row.record_type + ':' + row.record_id, row.record_type]));
+  const projected = new Map(current);
+  for (const record of upserts) {
+    if (record.type === 'item' || record.type === 'collection') projected.set(record.type + ':' + record.id, record.type);
+  }
+  for (const record of removals) {
+    if (record.type === 'item' || record.type === 'collection') projected.delete(record.type + ':' + record.id);
+  }
+  const count = (map, type) => [...map.values()].filter((value) => value === type).length;
+  const before = { items: count(current, 'item'), collections: count(current, 'collection') };
+  const after = { items: count(projected, 'item'), collections: count(projected, 'collection') };
+  const exceedsItems = after.items > limits.items && after.items > before.items;
+  const exceedsCollections = after.collections > limits.collections && after.collections > before.collections;
+  if (!allowLegacyMigration && (exceedsItems || exceedsCollections)) {
+    return {
+      allowed: false,
+      before,
+      after,
+      limits,
+      error: exceedsItems
+        ? 'Limite de contenus atteinte pour cette formule. Supprime un ancien contenu ou passe à une formule supérieure.'
+        : 'Limite de collections atteinte pour cette formule. Supprime une collection ou passe à une formule supérieure.',
+    };
+  }
+  return { allowed: true, before, after, limits };
+}
+
+async function getStoredSubscription(env, workspaceId) {
+  return env.DB.prepare(
+    'SELECT workspace_id, plan, starts_at_ms, expires_at_ms, status, last_payment_id FROM workspace_entitlements WHERE workspace_id = ? LIMIT 1',
+  ).bind(workspaceId).first();
+}
+
+function billingSummary(env, entitlement) {
+  const expiry = entitlement?.expires_at_ms == null ? null : Number(entitlement.expires_at_ms);
+  const active = Boolean(
+    entitlement &&
+    expiry !== null &&
+    expiry > Date.now() &&
+    entitlement.status === 'ACTIVE' &&
+    (entitlement.plan === 'plus' || entitlement.plan === 'pro'),
+  );
+  const plan = active ? entitlement.plan : 'free';
+  const limits = PLAN_LIMITS[plan];
+  return {
+    plan,
+    expiresAt: expiry,
+    subscriptionState: active ? 'ACTIVE' : entitlement ? 'EXPIRED' : null,
+    autoRenewing: false,
+    renewsManually: true,
+    billingAvailable: isSasPayConfigured(env),
+    currency: 'XOF',
+    maxItems: limits.items,
+    maxCollections: limits.collections,
+  };
+}
+
 async function handleWorkspaceApi(request, env, origin, pathname) {
   if (origin && !ALLOWED_ORIGINS.has(origin)) return jsonResponse({ error: 'Origine non autorisée.' }, 403, origin);
   if (request.method === 'OPTIONS') return jsonResponse({}, 204, origin);
@@ -242,7 +315,7 @@ async function handleWorkspaceApi(request, env, origin, pathname) {
           'INSERT INTO workspaces (id, token_hash, created_at, updated_at) VALUES (?, ?, ?, ?)',
         ).bind(id, tokenHash, now, now).run();
         const row = await env.DB.prepare(
-          'SELECT id, created_at, onboarding_completed_at, onboarding_focus, paywall_dismissed_until, plus_interest_at FROM workspaces WHERE id = ?',
+          'SELECT id, created_at, onboarding_completed_at, onboarding_focus, paywall_dismissed_until, plus_interest_at, library_migrated_at FROM workspaces WHERE id = ?',
         ).bind(id).first();
         return jsonResponse({ credentials: { id, token }, profile: workspaceProfile(row) }, 201, origin);
       }
@@ -255,6 +328,10 @@ async function handleWorkspaceApi(request, env, origin, pathname) {
 
     const workspace = await authenticateWorkspace(request, env);
     if (!workspace) return jsonResponse({ error: 'Clé de bibliothèque manquante ou invalide.' }, 401, origin);
+
+    if (pathname.startsWith('/api/billing/')) {
+      return handleSasPayApi({ request, env, origin, pathname, workspace, jsonResponse, readWorkspaceJson });
+    }
 
     if (pathname === '/api/workspace' && request.method === 'GET') {
       return jsonResponse({ profile: workspaceProfile(workspace) }, 200, origin);
@@ -299,7 +376,7 @@ async function handleWorkspaceApi(request, env, origin, pathname) {
 
     if (pathname === '/api/library' && request.method === 'GET') {
       const result = await env.DB.prepare(
-        'SELECT record_type, record_id, payload_json FROM library_records WHERE workspace_id = ? ORDER BY updated_at DESC LIMIT 1000',
+        'SELECT record_type, record_id, payload_json FROM library_records WHERE workspace_id = ? ORDER BY updated_at DESC LIMIT ' + MAX_LIBRARY_RESPONSE_RECORDS,
       ).bind(workspace.id).all();
       return jsonResponse({ library: libraryFromRows(result.results || []) }, 200, origin);
     }
@@ -316,6 +393,18 @@ async function handleWorkspaceApi(request, env, origin, pathname) {
         ? { type: r.type, id: r.id } : null);
       if (upserts.some((r) => !r) || removals.some((r) => !r)) {
         return jsonResponse({ error: 'Une ou plusieurs données sont invalides.' }, 400, origin);
+      }
+      const subscription = await getStoredSubscription(env, workspace.id);
+      const currentBilling = billingSummary(env, subscription);
+      const quota = await checkProjectedQuota(env, workspace.id, upserts, removals, PLAN_LIMITS[currentBilling.plan]);
+      if (!quota.allowed) {
+        return jsonResponse({
+          error: quota.error,
+          code: 'QUOTA_EXCEEDED',
+          plan: currentBilling.plan,
+          limits: quota.limits,
+          usage: quota.after,
+        }, 409, origin);
       }
       await writeRecords(env, workspace.id, upserts, removals);
       return jsonResponse({ ok: true, saved: upserts.length, removed: removals.length }, 200, origin);
@@ -334,6 +423,32 @@ async function handleWorkspaceApi(request, env, origin, pathname) {
       if (records.length > MAX_LIBRARY_RECORDS || records.some((r) => !r)) {
         return jsonResponse({ error: 'La bibliothèque dépasse la limite de migration ou contient une donnée invalide.' }, 413, origin);
       }
+      const existingQuotaRows = await loadQuotaRows(env, workspace.id);
+      const isFirstLocalMigration = workspace.library_migrated_at == null && existingQuotaRows.length === 0;
+      const subscription = await getStoredSubscription(env, workspace.id);
+      const currentBilling = billingSummary(env, subscription);
+      const currentUsage = {
+        items: existingQuotaRows.filter((row) => row.record_type === 'item').length,
+        collections: existingQuotaRows.filter((row) => row.record_type === 'collection').length,
+      };
+      const incomingUsage = {
+        items: records.filter((record) => record.type === 'item').length,
+        collections: records.filter((record) => record.type === 'collection').length,
+      };
+      const activeLimits = PLAN_LIMITS[currentBilling.plan];
+      const overItemQuota = incomingUsage.items > activeLimits.items && incomingUsage.items > currentUsage.items;
+      const overCollectionQuota = incomingUsage.collections > activeLimits.collections && incomingUsage.collections > currentUsage.collections;
+      if (!isFirstLocalMigration && (overItemQuota || overCollectionQuota)) {
+        return jsonResponse({
+          error: overItemQuota
+            ? 'Limite de contenus atteinte pour cette formule. Supprime un ancien contenu ou passe à une formule supérieure.'
+            : 'Limite de collections atteinte pour cette formule. Supprime une collection ou passe à une formule supérieure.',
+          code: 'QUOTA_EXCEEDED',
+          plan: currentBilling.plan,
+          limits: activeLimits,
+          usage: incomingUsage,
+        }, 409, origin);
+      }
       const statements = [
         env.DB.prepare('DELETE FROM library_records WHERE workspace_id = ?').bind(workspace.id),
         ...records.map((record) => env.DB.prepare(
@@ -341,7 +456,7 @@ async function handleWorkspaceApi(request, env, origin, pathname) {
         ).bind(workspace.id, record.type, record.id, record.payload, Date.now())),
       ];
       await env.DB.batch(statements);
-      await env.DB.prepare('UPDATE workspaces SET updated_at = ? WHERE id = ?').bind(Date.now(), workspace.id).run();
+      await env.DB.prepare('UPDATE workspaces SET updated_at = ?, library_migrated_at = COALESCE(library_migrated_at, ?) WHERE id = ?').bind(Date.now(), Date.now(), workspace.id).run();
       return jsonResponse({ ok: true, saved: records.length }, 200, origin);
     }
 
@@ -390,6 +505,17 @@ export async function fetchHandler(request, env) {
   const url = new URL(request.url);
   const origin = request.headers.get('origin') || '';
 
+  if (url.pathname === '/api/billing/plans') {
+    if (origin && !ALLOWED_ORIGINS.has(origin)) return jsonResponse({ error: 'Origine non autorisée.' }, 403);
+    if (request.method === 'OPTIONS') return jsonResponse({}, 204, origin);
+    if (request.method !== 'GET') return jsonResponse({ error: 'Méthode non autorisée.' }, 405, origin);
+    try {
+      return jsonResponse(getPublicSasPayPlans(env), 200, origin);
+    } catch {
+      return jsonResponse({ error: 'Les tarifs ne sont pas disponibles pour le moment.' }, 503, origin);
+    }
+  }
+
   if (url.pathname === '/healthz') {
     if (request.method !== 'GET' && request.method !== 'HEAD') {
       return jsonResponse({ status: 'method_not_allowed' }, 405);
@@ -399,7 +525,7 @@ export async function fetchHandler(request, env) {
       : jsonResponse({ status: 'ok', service: 'threadlens', version: VERSION }, 200);
   }
   if (url.pathname === '/api/metadata') return handleMetadata(request, env, origin);
-  if (url.pathname.startsWith('/api/workspace') || url.pathname.startsWith('/api/library')) {
+  if (url.pathname.startsWith('/api/workspace') || url.pathname.startsWith('/api/library') || url.pathname.startsWith('/api/billing')) {
     return handleWorkspaceApi(request, env, origin, url.pathname);
   }
   if (url.pathname.startsWith('/api/')) return jsonResponse({ error: 'Endpoint introuvable.' }, 404, origin);

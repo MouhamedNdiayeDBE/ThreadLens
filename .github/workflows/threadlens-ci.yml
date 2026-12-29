@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feat/threadlens-d1-mobile-onboarding
+      - feat/threadlens-experience-polish
   pull_request:
     branches:
       - main

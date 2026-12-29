@@ -43,3 +43,19 @@ Google définit la collecte comme la transmission de données hors de l’appare
 - Confirmer qu'aucun APM, analytics, crash reporter ou SDK ajouté à la version finale ne change cette déclaration.
 - Relire les types de données Google Play exacts disponibles au jour du dépôt ; classer l'URL avec prudence.
 - Comparer la déclaration aux requêtes réseau réellement observées sur un APK final.
+
+
+## Paiements SasPay sur le Web — flux à déclarer et valider
+
+| Donnée / flux | Destination | Finalité | Conservation ThreadLens | Contrôle à réaliser |
+|---|---|---|---|---|
+| Nom et e-mail saisis au checkout | API SasPay via Worker ThreadLens | Créer la session de paiement hébergée | Non stockés dans les tables ThreadLens dans cette version ; SasPay et les prestataires traitent ces données selon leurs propres conditions | Vérifier la notice SasPay et les finalités/retentions du prestataire de paiement choisi. |
+| Montant, devise, formule, référence de commande, session et transaction SasPay | Cloudflare D1, table workspace_payments | Rapprocher la commande, vérifier le montant/statut et fournir l'assistance | Jusqu'à suppression de l'espace ; les références de transaction et le statut restent conservés avec la commande | Classer comme informations liées à l'achat/paiement selon les catégories réellement proposées par le formulaire. |
+| Formule, dates et statut d'accès | Cloudflare D1, table workspace_entitlements | Appliquer le quota et l'expiration de 30 jours | Jusqu'à suppression de l'espace | Décrire comme statut d'accès payant, sans prétendre à un paiement récurrent. |
+| Clé API SasPay | Secret du Worker Cloudflare | Authentifier les appels serveur à SasPay | Secret géré dans Cloudflare, jamais en base D1 ni côté navigateur | Ne jamais inscrire la valeur dans le dépôt ou les logs. |
+
+- Les paiements et moyens de paiement sont saisis et traités par SasPay et les prestataires sélectionnés ; ThreadLens ne reçoit pas de numéro de carte ni de code Mobile Money.
+- Un retour navigateur n'active pas une formule : le Worker vérifie la session de checkout et la transaction auprès de SasPay, puis compare montant et devise à la commande.
+- Un paiement confirmé ouvre 30 jours d'accès ; le renouvellement est manuel et aucun prélèvement automatique n'est déclenché.
+- L'application Android ne propose pas de paiement SasPay ni de lien de contournement. Les accès acquis sur le Web restent consultables dans l'app.
+- Ne finaliser la déclaration Data safety qu'après tests sandbox/live, observation des flux réseau et vérification des données réellement reçues par SasPay et le prestataire.

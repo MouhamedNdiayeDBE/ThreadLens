@@ -1,35 +1,35 @@
-# ThreadLens 0.2.6 — livraison Cloudflare + Android
+# ThreadLens — état de livraison et lancement (29 décembre 2026)
 
-## Architecture prévue
+## État du sprint de lancement
 
-- **Web/PWA :** React + Vite, servi par Cloudflare Workers Static Assets à `https://threadlens.scholasync.com`.
-- **API :** Worker `threadlens` avec `/healthz` et `POST /api/metadata`, sur le même domaine HTTPS.
-- **Android :** Capacitor 9 embarque la build Vite dans l’APK. L’interface n’a pas besoin de charger un site distant pour démarrer ; les extractions de métadonnées utilisent l’API HTTPS de ThreadLens. Aucun `server.url` distant n’est défini.
-- **Stockage :** les données de bibliothèque, notes, tags, collections et préférences restent dans IndexedDB sur l’appareil.
+- Landing Web : ajoutée dans la branche feat/threadlens-subscription-tiers. La racine présente le produit, les tarifs et des appels à l'action ; le visiteur n'obtient un espace privé qu'après avoir choisi « Commencer gratuitement ».
+- Backend : Worker Cloudflare avec D1. La migration 0003_saspay_billing.sql a été appliquée à threadlens-staging uniquement.
+- Paiement : checkout hébergé SasPay implémenté côté serveur, contrôle session + transaction + montant + devise et attribution 30 jours. Le renouvellement est manuel.
+- Android : plus de plugin Google Play Billing et aucun lien d'achat SasPay. Les espaces déjà payés via le Web restent consultables dans l'app.
+- Tests : tests unitaires Worker SasPay ajoutés ; parcours Playwright prévu avec une simulation de page fournisseur, sans transaction monétaire réelle.
 
-## Contrôles locaux effectués
+## État qui n'est pas encore validé
 
-- Empreinte ZIP source conforme au manifeste : `a1a1a6aaab1c1d17c01520e86ac4195540856930cd1cfeb30fa0993098ca39a7`.
-- `node --test server/*.test.cjs worker/*.test.js` : **34/34 tests réussis**.
-- Contrôles syntaxiques Node sur `worker/index.js` et `worker/metadata.js` : réussis.
-- La configuration `wrangler.toml` et le workflow GitHub doivent encore être exécutés dans un runner connecté.
+- Aucun compte marchand ou clé API SasPay n'a été fourni/configuré dans cette session. Les boutons réels restent donc désactivés tant que SASPAY_API_KEY n'est pas défini sur le Worker concerné.
+- La clé sandbox doit être configurée sur threadlens-staging, puis un vrai checkout sandbox doit être exécuté et rapproché dans le tableau de bord SasPay.
+- La clé live ne doit être configurée qu'après validation KYC/marchand SasPay, vérification des mentions légales de l'éditeur, du processus de remboursement et de la politique de traitement des données.
+- Le webhook SasPay n'est pas branché dans cette première version ; le retour du navigateur et l'action de vérification déclenchent la confirmation serveur. Un webhook signé est recommandé avant montée en charge.
+- La politique de paiement et les conditions contiennent encore des champs d'identité juridique à compléter avant commercialisation.
+- Le dernier test Android émulateur signalé le 28 décembre a échoué parce que l'émulateur GitHub runner n'a pas démarré (emulator-5554 not found) ; cela ne démontre pas une panne de l'application, mais il reste un test sur appareil réel à faire.
 
-## Déploiement et APK
+## Séparation des environnements
 
-`.github/workflows/deploy-threadlens.yml` impose l’ordre suivant :
+- Worker de production : threadlens, D1 threadlens-prod, mode SasPay live.
+- Worker de staging : threadlens-staging, D1 threadlens-staging, mode SasPay sandbox.
+- La migration 0003_saspay_billing.sql a été appliquée et inscrite dans d1_migrations de staging. Aucune modification de D1 production n'a été effectuée dans ce sprint.
+- Les clés SasPay ne sont jamais stockées dans Git ; elles doivent être ajoutées comme secrets Worker Cloudflare.
 
-1. régénérer `package-lock.json` depuis `package.json`, installer les dépendances et exécuter les tests, tests Vitest et TypeScript ;
-2. construire la PWA et déployer Worker + assets ;
-3. vérifier `/healthz`, `/`, `/privacy` et `/support` en HTTPS ;
-4. après succès seulement, générer Android Capacitor et compiler `app-debug.apk` ;
-5. téléverser l’APK comme artefact GitHub Actions pendant 30 jours.
+## Conditions Go-Live
 
-Le workflow requiert un secret GitHub `CLOUDFLARE_API_TOKEN` limité au compte Cloudflare et à la zone `scholasync.com`. Le détail des droits attendus figure dans `docs/CLOUDFLARE-DEPLOY.md`. Le lockfile initial est incomplet (sept paquets Capacitor/Node sont absents) ; le workflow le corrige et pousse le lockfile régénéré.
+1. Fournir et configurer une clé SasPay sandbox ; vérifier un paiement test et les états success/fail/pending.
+2. Exécuter le parcours complet : landing → onboarding → première sauvegarde → formule → checkout hébergé → retour → vérification server-to-server → Plus/Pro actif → expiration et renouvellement manuel.
+3. Configurer le token GitHub D1 staging pour que les migrations restent automatisées et vérifier tous les jobs de la CI.
+4. Compléter les mentions légales et la politique de remboursement avec les informations réelles de l'éditeur et les obligations de la juridiction applicable.
+5. Configurer la clé SasPay live uniquement après KYC marchand accepté et accord explicite de mise en production.
 
-## Limite de sécurité connue
-
-Le Worker résout et valide les DNS A/AAAA, refuse les plages IP privées/spéciales et revalide chaque redirection. Cloudflare Workers `fetch` effectue sa propre résolution pendant la connexion et n’expose pas de mécanisme d’épinglage IP par requête : une fenêtre théorique DNS-rebinding subsiste entre validation et connexion. Cette architecture ne doit donc pas être décrite comme un pinning DNS garanti.
-
-## État opérationnel honnête
-
-À ce stade, les modifications et le workflow sont préparés localement. **Le dépôt GitHub distant n’a pas encore reçu ce nouveau contenu ; `threadlens.scholasync.com` n’est pas publié et aucun APK n’a été construit.** Le conteneur ne résout pas `github.com` ni le registre npm, n’a pas Android SDK, et le jeton de session Cloudflare n’est pas disponible comme secret GitHub Actions.
+Conclusion : la base technique de lancement est construite sur la branche de travail ; le paiement n'est pas encore ouvert en réel. Aucun paiement live ni déploiement de production n'a été effectué.

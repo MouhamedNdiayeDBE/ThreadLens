@@ -1,0 +1,24 @@
+.subscription-native-note, .subscription-pending-payment, .saspay-checkout-form {
+  margin-top: 16px;
+  padding: 17px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+}
+.subscription-native-note { display: flex; align-items: flex-start; gap: 12px; background: var(--surface-2); }
+.subscription-native-note > svg { flex: none; color: var(--accent); }
+.subscription-native-note strong, .subscription-pending-payment strong { color: var(--text); font-size: .91rem; }
+.subscription-native-note p, .subscription-pending-payment p { margin: 5px 0 0; color: var(--muted); font-size: .82rem; line-height: 1.6; }
+.saspay-checkout-form { display: flex; flex-direction: column; gap: 14px; background: var(--surface-2); }
+.saspay-checkout-form h3 { margin: 5px 0 0; color: var(--text); font-size: 1.1rem; }
+.saspay-checkout-form > div:first-child > p { margin: 6px 0 0; color: var(--muted); font-size: .82rem; line-height: 1.6; }
+.saspay-checkout-form .row { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
+.saspay-checkout-form .field { min-width: 0; }
+.saspay-checkout-form input { width: 100%; }
+.subscription-pending-payment { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.subscription-pending-payment .row-buttons { margin-left: auto; }
+@media (max-width: 620px) {
+  .saspay-checkout-form .row { grid-template-columns: 1fr; }
+  .subscription-pending-payment { align-items: stretch; flex-direction: column; }
+  .subscription-pending-payment .row-buttons { margin-left: 0; }
+}

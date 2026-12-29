@@ -1,4 +1,5 @@
 import type { Collection, Relation, SavedItem, SearchHistoryEntry, Settings } from '../models';
+import type { BillingCatalogue, BillingStatus } from '../billing/plans';
 
 export interface WorkspaceCredentials {
   id: string;
@@ -105,6 +106,33 @@ export async function deleteCloudLibrary(credentials: WorkspaceCredentials): Pro
   await request('/api/library', { method: 'DELETE', credentials });
 }
 
+export async function deleteCloudWorkspace(credentials: WorkspaceCredentials): Promise<void> {
+  await request('/api/workspace', { method: 'DELETE', credentials });
+}
+
+export async function loadBillingStatus(credentials: WorkspaceCredentials): Promise<BillingStatus> {
+  const result = await request<{ billing: BillingStatus }>('/api/billing/status', { credentials });
+  return result.billing;
+}
+
+export async function getBillingCatalogue(): Promise<BillingCatalogue> {
+  return request<BillingCatalogue>('/api/billing/plans');
+}
+
+export async function createSasPayCheckout(
+  credentials: WorkspaceCredentials,
+  details: { plan: 'plus' | 'pro'; customerName: string; customerEmail: string },
+): Promise<{ payment: { id: string; status: string; checkoutUrl: string; amountXof: number; currency: 'XOF'; reused: boolean } }> {
+  return request('/api/billing/checkout', { method: 'POST', credentials, body: details });
+}
+
+export async function confirmSasPayCheckout(
+  credentials: WorkspaceCredentials,
+  checkoutId: string,
+): Promise<{ payment: { id: string; status: string }; billing?: BillingStatus }> {
+  return request('/api/billing/confirm', { method: 'POST', credentials, body: { checkoutId } });
+}
+
 export function hasLibraryData(library: CloudLibrary): boolean {
   return library.items.length > 0 || library.collections.length > 0 || library.relations.length > 0 ||
     library.history.length > 0 || JSON.stringify(library.settings) !== JSON.stringify({ viewMode: 'cards', saveSearchHistory: true, theme: 'light' });
@@ -118,8 +146,4 @@ export function recordsForLibrary(library: CloudLibrary): CloudRecord[] {
     { type: 'settings', id: 'settings', data: library.settings },
     { type: 'history', id: 'history', data: library.history },
   ];
-}
-
-export async function deleteCloudWorkspace(credentials: WorkspaceCredentials): Promise<void> {
-  await request('/api/workspace', { method: 'DELETE', credentials });
 }

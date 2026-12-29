@@ -4,19 +4,61 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="light dark" />
-    <meta name="description" content="ThreadLens — enregistrez des liens, ajoutez vos notes et retrouvez vos ressources dans une bibliothèque personnelle." />
+    <meta name="robots" content="index,follow,max-image-preview:large" />
+    <meta name="description" content="Garde les liens, notes et idées trouvés sur le web. ThreadLens conserve leur contexte pour te permettre de les retrouver et de les réutiliser." />
     <meta name="theme-color" content="#17162f" />
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self' https://threadlens.scholasync.com https://localhost; object-src 'none'; base-uri 'self'; form-action 'self'" />
+    <link rel="canonical" href="https://threadlens.scholasync.com/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="ThreadLens" />
+    <meta property="og:locale" content="fr_FR" />
+    <meta property="og:title" content="ThreadLens — Retrouve le contexte derrière chaque lien" />
+    <meta property="og:description" content="Enregistre un lien, garde ce qui le rend utile et retrouve tes idées dans une bibliothèque personnelle." />
+    <meta property="og:url" content="https://threadlens.scholasync.com/" />
+    <meta property="og:image" content="https://threadlens.scholasync.com/assets/threadlens-play-icon-512.png" />
+    <meta property="og:image:alt" content="Icône ThreadLens au télescope blanc sur fond violet" />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="ThreadLens — Ta mémoire du web" />
+    <meta name="twitter:description" content="Ta mémoire personnelle du web : liens, contexte, notes et recherche." />
+    <meta name="twitter:image" content="https://threadlens.scholasync.com/assets/threadlens-play-icon-512.png" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        "name": "ThreadLens",
+        "applicationCategory": "ProductivityApplication",
+        "operatingSystem": "Web, Android",
+        "inLanguage": "fr",
+        "url": "https://threadlens.scholasync.com/",
+        "description": "Mémoire personnelle du web pour enregistrer des liens, conserver leur contexte et retrouver ses ressources.",
+        "isAccessibleForFree": true,
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "XOF"
+        }
+      }
+    </script>
     <script src="/device-layout.js"></script>
     <link rel="manifest" href="/manifest.webmanifest" />
     <meta name="threadlens-build" content="0.2.10" />
     <link rel="icon" type="image/png" sizes="512x512" href="/assets/threadlens-play-icon-512.png">
     <link rel="apple-touch-icon" href="/assets/threadlens-play-icon-512.png">
     <link rel="preload" href="/assets/fonts/inter-400.woff2" as="font" type="font/woff2" crossorigin>
-    <title>ThreadLens — Bibliothèque personnelle</title>
+    <link rel="preload" href="/assets/fonts/inter-600.woff2" as="font" type="font/woff2" crossorigin>
+    <title>ThreadLens — Retrouve le contexte derrière chaque lien</title>
   </head>
   <body>
     <div id="root"></div>
+    <noscript>
+      <main style="max-width:42rem;margin:4rem auto;padding:0 1.25rem;font-family:system-ui,sans-serif;line-height:1.65">
+        <h1>ThreadLens — Ta mémoire personnelle du web</h1>
+        <p>Garde les liens qui comptent, ajoute tes notes et tes tags, organise tes ressources en collections et retrouve le contexte grâce à une recherche simple.</p>
+        <p>ThreadLens ne demande pas de compte e-mail. Ta clé privée permet d’accéder à ta bibliothèque : conserve-la en lieu sûr.</p>
+        <p><a href="/privacy">Politique de confidentialité</a> · <a href="/support">Support</a></p>
+        <p>Active JavaScript pour ouvrir ta bibliothèque ThreadLens.</p>
+      </main>
+    </noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

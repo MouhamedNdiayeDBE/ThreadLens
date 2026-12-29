@@ -43,7 +43,7 @@ manifest = manifest.replace(/\s+package="[^"]+"/g, '');
 manifest = manifest.replace(/\s*<uses-permission[^>]*\/>/g, '');
 manifest = manifest.replace(/(<manifest[^>]*>)/, (opening) => {
   const withTools = opening.includes('xmlns:tools=') ? opening : opening.replace(/>$/, ' xmlns:tools="http://schemas.android.com/tools">');
-  return `${withTools}\n    <uses-permission android:name="android.permission.INTERNET" />\n` + [
+  return `${withTools}\n    <uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="com.android.vending.BILLING" />\n` + [
     'READ_EXTERNAL_STORAGE', 'WRITE_EXTERNAL_STORAGE', 'MANAGE_EXTERNAL_STORAGE',
     'READ_MEDIA_IMAGES', 'READ_MEDIA_VIDEO', 'READ_MEDIA_AUDIO', 'READ_MEDIA_VISUAL_USER_SELECTED', 'ACCESS_MEDIA_LOCATION',
     'ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION', 'ACCESS_BACKGROUND_LOCATION',

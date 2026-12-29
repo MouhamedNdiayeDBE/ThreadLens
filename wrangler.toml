@@ -8,11 +8,16 @@ routes = [
   { pattern = "threadlens.scholasync.com", custom_domain = true }
 ]
 
+[vars]
+SASPAY_MODE = "live"
+SASPAY_PLUS_AMOUNT_XOF = "1500"
+SASPAY_PRO_AMOUNT_XOF = "4500"
+
 [assets]
 directory = "./dist"
 binding = "ASSETS"
 not_found_handling = "single-page-application"
-run_worker_first = ["/api/*", "/healthz", "/sw.js", "/", "/index.html", "/privacy", "/privacy/*", "/support", "/support/*"]
+run_worker_first = ["/api/*", "/healthz", "/sw.js", "/", "/index.html", "/privacy", "/privacy/*", "/support", "/support/*", "/terms", "/terms/*"]
 
 [[ratelimits]]
 name = "METADATA_LIMITER"
@@ -48,6 +53,11 @@ persist = true
 name = "threadlens-staging"
 workers_dev = true
 routes = []
+
+[env.staging.vars]
+SASPAY_MODE = "sandbox"
+SASPAY_PLUS_AMOUNT_XOF = "1500"
+SASPAY_PRO_AMOUNT_XOF = "4500"
 
 [env.staging.assets]
 directory = "./dist"

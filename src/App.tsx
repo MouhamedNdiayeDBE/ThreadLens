@@ -19,6 +19,7 @@ import { ItemDetail } from './views/ItemDetail';
 import { Library } from './views/Library';
 import { Settings } from './views/Settings';
 import { SearchView } from './views/SearchView';
+import { LandingPage } from './views/LandingPage';
 
 interface NavEntry {
   to: string;
@@ -166,7 +167,14 @@ function Shell() {
   }
 
   if (!onboardingCompletedAt) {
-    return <Onboarding onComplete={completeOnboarding} />;
+    return (
+      <Onboarding
+        onComplete={async (destination, initialUrl) => {
+          await completeOnboarding('personnel');
+          if (destination === 'capture') setAdding({ url: initialUrl ?? '' });
+        }}
+      />
+    );
   }
 
   const openAdd = (url = '') => setAdding({ url });
@@ -258,6 +266,7 @@ function Shell() {
           <nav className="sidebar-legal-links" aria-label="Informations légales">
             <a href="/privacy">Confidentialité</a>
             <a href="/support">Support</a>
+            <a href="/terms/">Conditions</a>
           </nav>
         </div>
       </aside>
@@ -287,10 +296,29 @@ function Shell() {
   );
 }
 
-export function App() {
+function AppRoot() {
+  const [showApp, setShowApp] = useState(() => Capacitor.isNativePlatform() || window.location.hash.startsWith('#/'));
+
+  useEffect(() => {
+    const syncRoute = () => setShowApp(Capacitor.isNativePlatform() || window.location.hash.startsWith('#/'));
+    window.addEventListener('hashchange', syncRoute);
+    return () => window.removeEventListener('hashchange', syncRoute);
+  }, []);
+
+  const enterApp = () => {
+    if (!window.location.hash) window.location.hash = '#/library';
+    setShowApp(true);
+  };
+
+  if (!showApp) return <LandingPage onStart={enterApp} />;
+
   return (
     <LibraryProvider>
       <Shell />
     </LibraryProvider>
   );
+}
+
+export function App() {
+  return <AppRoot />;
 }

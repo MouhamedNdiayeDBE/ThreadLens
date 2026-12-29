@@ -75,20 +75,99 @@ async function validateViewport(browser, width, height) {
   });
   const page = await context.newPage();
   const errors = [];
+  const httpFailures = [];
   let credentials = null;
+  let workspaceDeleted = false;
+  let simulatedPlan = 'free';
+  const testCheckoutId = '4f6f77b1-31b5-47f5-a90a-c85fa5bb1642';
+
+  await page.route('**/api/billing/plans', (route) => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({
+      provider: 'saspay', currency: 'XOF', billingPeriodDays: 30, renewal: 'manual', paymentAvailable: true,
+      plans: [
+        { id: 'plus', name: 'Plus', amountXof: 1500, currency: 'XOF', billingPeriodDays: 30, limits: { items: 1000, collections: 30 }, audience: 'Bibliothèque qui grandit', benefits: [] },
+        { id: 'pro', name: 'Pro', amountXof: 4500, currency: 'XOF', billingPeriodDays: 30, limits: { items: 5000, collections: 100 }, audience: 'Usage intensif', benefits: [], highlighted: true }
+      ]
+    })
+  }));
+  await page.route('**/api/billing/status', (route) => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ billing: {
+      plan: simulatedPlan, expiresAt: simulatedPlan === 'free' ? null : Date.now() + 30 * 86400000,
+      subscriptionState: simulatedPlan === 'free' ? null : 'ACTIVE', autoRenewing: false, renewsManually: true,
+      billingAvailable: true, currency: 'XOF',
+      maxItems: simulatedPlan === 'free' ? 100 : 1000,
+      maxCollections: simulatedPlan === 'free' ? 3 : 30,
+      pendingPayment: null
+    }})
+  }));
+  await page.route('**/api/billing/checkout', (route) => route.fulfill({
+    status: 201,
+    contentType: 'application/json',
+    body: JSON.stringify({ payment: {
+      id: testCheckoutId, status: 'PENDING',
+      checkoutUrl: 'https://checkout.saspay.test/checkout/demo?return_to=' + encodeURIComponent(baseUrl + '/#/settings?billing_checkout=' + testCheckoutId),
+      amountXof: 1500, currency: 'XOF', reused: false
+    }})
+  }));
+  await page.route('https://checkout.saspay.test/**', async (route) => {
+    const checkoutUrl = new URL(route.request().url());
+    const returnTo = checkoutUrl.searchParams.get('return_to') || baseUrl + '/#/settings';
+    await route.fulfill({
+      status: 200,
+      contentType: 'text/html',
+      body: `<!doctype html><html lang="fr"><meta charset="utf-8"><title>SasPay QA</title><body style="font-family:system-ui;padding:2rem"><h1>Paiement SasPay de test</h1><p>Simulation locale du retour fournisseur ; aucun montant réel n’est débité.</p><button id="simulate-paid">Simuler un paiement confirmé</button><script>document.getElementById('simulate-paid').addEventListener('click',()=>{window.location.href=${JSON.stringify(returnTo)}})</script></body></html>`
+    });
+  });
+  await page.route('**/api/billing/confirm', async (route) => {
+    simulatedPlan = 'plus';
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        payment: { id: testCheckoutId, status: 'PAID' },
+        billing: {
+          plan: 'plus', expiresAt: Date.now() + 30 * 86400000, subscriptionState: 'ACTIVE',
+          autoRenewing: false, renewsManually: true, billingAvailable: true, currency: 'XOF',
+          maxItems: 1000, maxCollections: 30, pendingPayment: null
+        }
+      })
+    });
+  });
   page.on('pageerror', (error) => errors.push(error.message));
-  page.on('console', (message) => {
-    if (message.type() === 'error') errors.push(message.text());
+  page.on('response', async (response) => {
+    if (response.status() < 400) return;
+    let body = '';
+    try { body = (await response.text()).slice(0, 1_000); } catch { /* response body unavailable */ }
+    httpFailures.push({
+      status: response.status(),
+      url: response.url(),
+      body,
+    });
   });
 
   try {
     const response = await page.goto(baseUrl, { waitUntil: 'networkidle', timeout: 60_000 });
     assert.equal(response?.status(), 200, 'Staging web app must load');
-    await page.getByRole('heading', { name: 'Qu’aimerais-tu retrouver plus facilement ?' }).waitFor({ timeout: 20_000 });
-    await page.getByRole('button', { name: /Apprendre & réviser/ }).tap();
-    await page.getByRole('button', { name: /Continuer/ }).tap();
-    await page.getByText('Enregistre. Ajoute ton contexte. Retrouve.').waitFor();
-    await page.getByRole('button', { name: /Entrer dans ma bibliothèque/ }).tap();
+    await page.getByRole('heading', { name: 'Le lien est facile à garder.' }).waitFor({ timeout: 20_000 });
+    await page.screenshot({ path: path.join(outputDir, 'threadlens-' + width + 'x' + height + '-landing.png'), fullPage: true });
+    await page.getByRole('button', { name: /Commencer gratuitement/ }).first().tap();
+    await page.getByRole('heading', { name: 'Les bonnes trouvailles méritent d’être retrouvées.' }).waitFor({ timeout: 20_000 });
+    await page.screenshot({ path: path.join(outputDir, 'threadlens-' + width + 'x' + height + '-onboarding.png'), fullPage: true });
+    if (width === 360) {
+      const firstLink = 'https://example.com/threadlens-first-save-' + width;
+      await page.locator('#onboarding-url').fill(firstLink);
+      await page.getByRole('button', { name: /Ajouter mon premier lien/ }).tap();
+      await page.getByRole('heading', { name: 'Ajouter un lien' }).waitFor({ timeout: 15_000 });
+      assert.equal(await page.getByLabel('Lien *').inputValue(), firstLink, 'The first link should flow directly into the real capture form');
+      await page.getByRole('button', { name: 'Annuler' }).tap();
+      await page.locator('dialog[open]').waitFor({ state: 'detached', timeout: 10_000 });
+    } else {
+      await page.getByRole('button', { name: /Explorer ma bibliothèque/ }).tap();
+    }
     await page.getByRole('heading', { name: 'Bibliothèque' }).waitFor({ timeout: 20_000 });
     credentials = await readWorkspaceCredentials(page);
     assert.ok(credentials?.token && credentials.token.length === 64, 'A private 256-bit workspace token must exist in IndexedDB');
@@ -134,40 +213,59 @@ async function validateViewport(browser, width, height) {
     await page.getByRole('heading', { name: 'Bibliothèque' }).waitFor();
     await page.reload({ waitUntil: 'networkidle' });
     await page.getByRole('heading', { name: 'Bibliothèque' }).waitFor();
-    await page.getByText('THREADLENS PLUS · EN PRÉPARATION').waitFor({ timeout: 10_000 });
-    const paywallButton = page.getByRole('button', { name: /Découvrir Plus/ });
+    await page.getByText('POUR LES BIBLIOTHÈQUES QUI GRANDISSENT').waitFor({ timeout: 10_000 });
+    const paywallButton = page.getByRole('button', { name: /Comparer les formules/ });
     const paywallGeometry = await page.evaluate(() => {
-      const button = [...document.querySelectorAll('.soft-paywall button')].find((node) => node.textContent?.includes('Découvrir Plus'));
+      const button = [...document.querySelectorAll('.soft-paywall button')].find((node) => node.textContent?.includes('Comparer les formules'));
       const nav = document.querySelector('.mobile-bottom-nav');
       if (!button || !nav) return null;
       const buttonRect = button.getBoundingClientRect();
       const navRect = nav.getBoundingClientRect();
       return { buttonBottom: buttonRect.bottom, navTop: navRect.top, fullyAboveNavigation: buttonRect.bottom <= navRect.top };
     });
-    assert.ok(paywallGeometry?.fullyAboveNavigation, 'The Plus action must remain above the fixed bottom navigation: ' + JSON.stringify(paywallGeometry));
+    assert.ok(paywallGeometry?.fullyAboveNavigation, 'The subscription action must remain above the fixed bottom navigation: ' + JSON.stringify(paywallGeometry));
+    await page.screenshot({ path: path.join(outputDir, 'threadlens-' + width + 'x' + height + '-paywall.png'), fullPage: true });
     await paywallButton.tap();
-    await page.getByText(/Rien ne sera activé ni facturé sans ton accord/).waitFor();
-    await page.getByRole('button', { name: 'Pas maintenant' }).tap();
-    await page.getByText('THREADLENS PLUS · EN PRÉPARATION').waitFor({ state: 'detached' });
+    await page.getByRole('heading', { name: 'Abonnements ThreadLens' }).waitFor();
+    await page.getByText(/1.?500/).first().waitFor();
+    await page.getByText(/4.?500/).first().waitFor();
+    await page.getByText(/1.?000 contenus maximum/).waitFor();
+    await page.getByText(/5.?000 contenus maximum/).waitFor();
+    await page.getByRole('button', { name: 'Choisir Plus' }).tap();
+    await page.locator('#saspay-customer-name').fill('ThreadLens QA');
+    await page.locator('#saspay-customer-email').fill('qa@example.com');
+    await page.getByRole('button', { name: /Continuer vers SasPay/ }).tap();
+    await page.getByRole('heading', { name: 'Paiement SasPay de test' }).waitFor({ timeout: 15_000 });
+    await page.getByRole('button', { name: 'Simuler un paiement confirmé' }).click();
+    await page.getByText(/Paiement confirmé/).waitFor({ timeout: 15_000 });
+    await page.getByText('ThreadLens Plus', { exact: false }).first().waitFor();
+    assert.equal(simulatedPlan, 'plus', 'The mocked provider confirmation must activate Plus after server verification');
+    await page.screenshot({ path: path.join(outputDir, 'threadlens-' + width + 'x' + height + '-paid.png'), fullPage: true });
 
     const evidence = path.join(outputDir, 'threadlens-' + width + 'x' + height + '.png');
     await page.screenshot({ path: evidence, fullPage: true });
 
-    await page.evaluate(async (token) => {
-      await fetch('/api/workspace', { method: 'DELETE', headers: { authorization: 'Bearer ' + token } });
+    const deletion = await page.evaluate(async (token) => {
+      const response = await fetch('/api/workspace', { method: 'DELETE', headers: { authorization: 'Bearer ' + token } });
+      const body = await response.text();
       const request = indexedDB.deleteDatabase('threadlens');
       await new Promise((resolve) => {
         request.onsuccess = resolve;
         request.onerror = resolve;
         request.onblocked = resolve;
       });
+      return { status: response.status, body };
     }, credentials.token);
+    assert.equal(deletion.status, 200, 'Staging workspace cleanup must succeed: ' + JSON.stringify(deletion));
+    workspaceDeleted = true;
 
-    assert.deepEqual(errors, [], 'No uncaught page or console errors during the mobile flow: ' + errors.join(' | '));
+    const fatalHttpFailures = httpFailures.filter((failure) => !(failure.status === 422 && new URL(failure.url).pathname === '/api/metadata'));
+    assert.deepEqual(errors, [], 'No uncaught page errors during the mobile flow: ' + errors.join(' | '));
+    assert.deepEqual(fatalHttpFailures, [], 'Unexpected HTTP failures during the mobile flow: ' + JSON.stringify(httpFailures));
     console.log(JSON.stringify({ viewport: width + 'x' + height, passed: true, dimensions, localStorageLength, evidence }, null, 2));
   } finally {
     await page.screenshot({ path: path.join(outputDir, 'threadlens-' + width + 'x' + height + '-diagnostic.png'), fullPage: true }).catch(() => undefined);
-    if (credentials?.token) {
+    if (credentials?.token && !workspaceDeleted) {
       await page.evaluate(async (token) => {
         try {
           await fetch('/api/workspace', { method: 'DELETE', headers: { authorization: 'Bearer ' + token } });

@@ -4,6 +4,7 @@ import { PLATFORM_LABELS, type Theme, type ViewMode } from '../models';
 import { exportFilename, parseBackup, toCsv, toJson } from '../storage/backup';
 import { exportTextFile } from '../integrations/nativeFiles';
 import { useLibrary, type ImportSummary } from '../store';
+import { SubscriptionPlans } from '../components/SubscriptionPlans';
 
 const CONFIRM_WORD = 'SUPPRIMER';
 
@@ -97,6 +98,12 @@ export function Settings() {
         </div>
       </section>
 
+      <section aria-labelledby="subscriptions" id="subscriptions">
+        <h2 id="subscriptions">Abonnements ThreadLens</h2>
+        <p>Les formules payantes ouvrent 30 jours d’accès supplémentaires. Le renouvellement est manuel, sans prélèvement automatique.</p>
+        <SubscriptionPlans />
+      </section>
+
       <section aria-labelledby="privacy">
         <h2 id="privacy">Confidentialité</h2>
         <p>
@@ -106,7 +113,7 @@ export function Settings() {
           <input type="checkbox" checked={settings.saveSearchHistory} onChange={(e) => updateSettings({ saveSearchHistory: e.target.checked })} />
           Garder l’historique de mes recherches
         </label>
-        <p><a href="/privacy">Lire la politique de confidentialité</a> · <a href="/support">Contacter le support</a></p>
+        <p><a href="/privacy">Lire la politique de confidentialité</a> · <a href="/terms/">Conditions de paiement</a> · <a href="/support">Contacter le support</a></p>
         <button type="button" className="button" onClick={clearHistory} disabled={history.length === 0}>
           Effacer l’historique de recherche ({history.length})
         </button>

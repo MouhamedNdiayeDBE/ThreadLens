@@ -4,7 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="index,follow">
-  <meta name="description" content="Politique de confidentialité de ThreadLens : bibliothèque sauvegardée dans le cloud, cache local et traitement des URL pour les métadonnées publiques.">
+  <meta name="description" content="Politique de confidentialité ThreadLens : synchronisation cloud, copie locale, clés privées de bibliothèque et traitement des URL pour les métadonnées publiques.">
+  <link rel="canonical" href="https://threadlens.scholasync.com/privacy">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="ThreadLens">
+  <meta property="og:title" content="Confidentialité — ThreadLens">
+  <meta property="og:description" content="Comprendre comment ThreadLens protège et synchronise ta bibliothèque personnelle.">
+  <meta property="og:url" content="https://threadlens.scholasync.com/privacy">
   <meta name="theme-color" content="#17162f">
   <title>Politique de confidentialité — ThreadLens</title>
   <link rel="icon" href="/assets/threadlens-play-icon-512.png">
@@ -15,7 +21,7 @@
     <a class="legal-brand" href="/" aria-label="Retour à ThreadLens"><img src="/assets/threadlens-logo-option-2-024.png" alt="ThreadLens"></a>
     <p class="eyebrow">CONFIDENTIALITÉ</p>
     <h1>Politique de confidentialité</h1>
-    <p class="updated">Version 1.1 · 24 décembre 2026</p>
+    <p class="updated">Version 1.3 · 29 décembre 2026</p>
 
     <p>ThreadLens est une bibliothèque personnelle de liens. Cette politique décrit les données utilisées par l’application web et Android.</p>
 
@@ -38,13 +44,19 @@
     <h2>6. Hors connexion et synchronisation</h2>
     <p>Les contenus déjà chargés restent consultables hors connexion. Les modifications sont conservées dans une file locale IndexedDB puis envoyées vers D1 lorsque la connexion revient. L’extraction de nouvelles métadonnées exige une connexion Internet ; vous pouvez néanmoins saisir un titre et enregistrer un lien. Si une synchronisation est en attente, l’application affiche un avertissement dans son interface.</p>
 
-    <h2>7. Publicité, suivi et compte</h2>
+    <h2>7. Formules payantes et paiements SasPay sur le Web</h2>
+    <p>Le site Web peut proposer les formules ThreadLens Plus et Pro en XOF, lorsque le compte marchand SasPay est activé. Au moment du paiement, le nom et l’adresse e-mail saisis sont transmis à SasPay avec le montant, la devise et la description de la formule. Le paiement est réalisé sur la page hébergée par SasPay et les prestataires de paiement sélectionnés par l’utilisateur. ThreadLens ne reçoit ni ne stocke les numéros de carte, les codes Mobile Money ou les identifiants de portefeuille.</p>
+    <p>ThreadLens conserve dans Cloudflare D1 la référence interne de commande, l’espace concerné, la formule, le montant XOF, la devise, les identifiants de session et de transaction fournis par SasPay, l’état du paiement ainsi que les dates de création et de confirmation. La clé API SasPay est conservée comme secret côté serveur et n’est jamais envoyée au navigateur. Les informations de paiement et coordonnées fournies à SasPay sont également soumises aux conditions et à la politique de confidentialité de SasPay et des prestataires concernés.</p>
+    <p>Un paiement confirmé ouvre 30 jours d’accès à la formule achetée. Le renouvellement est manuel : aucun prélèvement automatique ni abonnement à débit récurrent n’est activé par ThreadLens. L’accès payant n’est accordé qu’après vérification serveur du statut de la session, de la transaction, du montant et de la devise auprès de SasPay. Le retour du navigateur depuis la page de paiement ne suffit jamais à activer une formule.</p>
+    <p>À l’expiration, l’espace revient aux limites du plan Gratuit. Les contenus déjà enregistrés ne sont pas supprimés : ils restent consultables, modifiables et exportables, mais les nouvelles créations au-delà des limites gratuites sont bloquées. Les paiements SasPay ne sont pas proposés depuis l’application Android ; cette politique évite de contourner les règles de facturation applicables aux applications distribuées par Google Play.</p>
+
+    <h2>8. Publicité, suivi et compte</h2>
     <p>Cette version n’intègre pas de publicité, de profilage publicitaire, d’analytics tiers ni de SDK de suivi. Aucun compte e-mail ou numéro de téléphone n’est demandé. L’accès repose sur une clé privée de bibliothèque ; sa perte signifie que vous ne pourrez plus retrouver l’espace à moins qu’un appareil associé reste accessible.</p>
 
-    <h2>8. Contact</h2>
+    <h2>9. Contact</h2>
     <p>Pour toute question relative à la confidentialité, écrivez à <a href="mailto:contact@scholasync.com?subject=ThreadLens%20-%20Confidentialit%C3%A9">contact@scholasync.com</a>.</p>
 
-    <footer><a href="/">Retour à ThreadLens</a> · <a href="/support">Support</a></footer>
+    <footer><a href="/">Retour à ThreadLens</a> · <a href="/terms/">Conditions</a> · <a href="/support">Support</a></footer>
   </main>
 </body>
 </html>

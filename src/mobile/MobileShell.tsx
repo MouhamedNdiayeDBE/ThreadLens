@@ -27,7 +27,8 @@ export function MobileShell({
     <div className="mobile-app">
       <header className="mobile-header">
         <a className="mobile-brand" href="#/library" aria-label="ThreadLens — Bibliothèque">
-          <img src="/assets/threadlens-logo-option-2-024.png" alt="ThreadLens" />
+          <img src="/assets/threadlens-play-icon-512.png" alt="" aria-hidden="true" />
+          <span className="mobile-brand-wordmark"><span>Thread</span><span>Lens</span></span>
         </a>
         {(section === 'library' || section === 'item') && (
           <button type="button" className="mobile-header-add" onClick={onAdd} aria-label="Enregistrer un lien">
