@@ -32,6 +32,8 @@ Le workflow `.github/workflows/deploy-threadlens.yml` :
 
 ### Production : exécution manuelle avec confirmation exacte
 
+**Limite de permissions Cloudflare :** les permissions API D1 sont accordées au niveau du compte Cloudflare, pas au niveau d'un identifiant D1 individuel. Dans le compte actuel, la liste D1 ne contient que `threadlens-prod` et `threadlens-staging`. Un jeton `Account D1 Edit` pourra donc agir sur les deux bases. Le workflow ci-dessous cible explicitement `threadlens-prod`, mais cela ne restreint pas le pouvoir du jeton lui-même.
+
 Le workflow `.github/workflows/deploy-threadlens-production.yml` n'est déclenché que par `workflow_dispatch`. Il exige la saisie exacte de :
 
 ```text
@@ -41,9 +43,9 @@ DEPLOY_THREADLENS_PRODUCTION
 Avant exécution, ajouter deux secrets GitHub :
 
 - `CLOUDFLARE_API_TOKEN` : jeton utilisé pour publier Worker + routes. Droits requis : Workers Admin au niveau du compte, Workers Routes Write sur la zone `scholasync.com`, Zone Read sur cette zone.
-- `CLOUDFLARE_D1_PROD_API_TOKEN` : jeton distinct limité à D1 Edit sur la base `threadlens-prod`. Il est utilisé uniquement pour les migrations D1 de production.
+- `CLOUDFLARE_D1_PROD_API_TOKEN` : jeton distinct avec `Account D1 Edit` sur le compte Cloudflare `d7fdb76575ab4fbc507cfd4d0e7859e9`. **Cloudflare ne permet pas de limiter ce droit à une base D1 individuelle** : il couvre les deux bases D1 de ce compte (`threadlens-prod` et `threadlens-staging`). Le workflow n'utilise ce jeton que dans la commande ciblée `wrangler d1 migrations apply threadlens-prod`.
 
-Le jeton D1 séparé évite d'élargir le jeton de déploiement Worker. La valeur des secrets n'est jamais stockée dans le dépôt.
+Le jeton D1 séparé évite d'élargir le jeton de déploiement Worker, mais sa portée reste le service D1 de tout le compte (actuellement les bases `threadlens-prod` et `threadlens-staging`). Il ne s'agit pas d'une isolation de permission au niveau base. Pour une isolation stricte, la base de production doit être déplacée dans un compte Cloudflare dédié, ou les migrations doivent passer par un service d'administration isolé déjà lié uniquement à cette base. La valeur des secrets n'est jamais stockée dans le dépôt.
 
 ## Migration initiale de production
 
