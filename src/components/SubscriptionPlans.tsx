@@ -1,194 +1,118 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { Icon } from './Icon';
-import { DEFAULT_BILLING_STATUS, PLAN_LIMITS, SUBSCRIPTION_PLANS } from '../billing/plans';
+import { DEFAULT_BILLING_PLANS, DEFAULT_BILLING_STATUS, type BillingCatalogue, type PlanId, type SubscriptionPlan } from '../billing/plans';
 import { useLibrary } from '../store';
 import * as db from '../storage/db';
-import { verifyGooglePlaySubscription } from '../services/workspace';
+import { confirmSasPayCheckout, createSasPayCheckout, getBillingCatalogue } from '../services/workspace';
+
+function formatXof(amount: number): string {
+  return new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'XOF', maximumFractionDigits: 0 }).format(amount);
+}
+
+function checkoutIdFromHash(): string | null {
+  const hash = window.location.hash;
+  const query = hash.includes('?') ? hash.slice(hash.indexOf('?') + 1) : '';
+  return new URLSearchParams(query).get('billing_checkout');
+}
+
+function clearCheckoutHash(): void {
+  const route = window.location.hash.split('?')[0] || '#/settings';
+  window.history.replaceState(null, '', window.location.pathname + window.location.search + route);
+}
 
 export function SubscriptionPlans() {
-  const { items, collections, billing, refreshBillingStatus } = useLibrary();
-  const [storeProducts, setStoreProducts] = useState<Record<string, { priceString: string; basePlanId: string; offerToken?: string }>>({});
-  const [storeReady, setStoreReady] = useState(false);
-  const [storeMessage, setStoreMessage] = useState('');
+  const { items, collections, billing: rawBilling, refreshBillingStatus } = useLibrary();
+  const billing = rawBilling ?? DEFAULT_BILLING_STATUS;
+  const isNative = Capacitor.isNativePlatform();
+  const [catalogue, setCatalogue] = useState<BillingCatalogue | null>(null);
+  const [catalogueError, setCatalogueError] = useState('');
+  const [selectedPlan, setSelectedPlan] = useState<SubscriptionPlan | null>(null);
+  const [customerName, setCustomerName] = useState('');
+  const [customerEmail, setCustomerEmail] = useState('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
 
-  const isAndroid = Capacitor.getPlatform() === 'android';
-  const currentPlan = billing?.plan ?? 'free';
-  const limits = billing ?? DEFAULT_BILLING_STATUS;
-
-  const loadStore = useCallback(async () => {
-    if (!isAndroid || !billing.billingAvailable) return;
-    try {
-      const { NativePurchases, PURCHASE_TYPE } = await import('@capgo/native-purchases');
-      const support = await NativePurchases.isBillingSupported();
-      if (!support.isBillingSupported) {
-        setStoreMessage('Google Play Billing n’est pas disponible sur cet appareil.');
-        return;
-      }
-      const result = await NativePurchases.getProducts({
-        productIdentifiers: SUBSCRIPTION_PLANS.map((plan) => plan.productId),
-        productType: PURCHASE_TYPE.SUBS,
-      });
-      const next: Record<string, { priceString: string; basePlanId: string; offerToken?: string }> = {};
-      for (const product of result.products) {
-        const record = product as unknown as {
-          planIdentifier?: string;
-          identifier?: string;
-          priceString?: string;
-          offerToken?: string;
-        };
-        if (!record.planIdentifier || !record.identifier || !record.priceString) continue;
-        const matchingPlan = SUBSCRIPTION_PLANS.find((plan) =>
-          plan.productId === record.planIdentifier && plan.basePlanId === record.identifier,
-        );
-        if (matchingPlan && !next[record.planIdentifier]) {
-          next[record.planIdentifier] = {
-            priceString: record.priceString,
-            basePlanId: record.identifier,
-            ...(record.offerToken ? { offerToken: record.offerToken } : {}),
-          };
-        }
-      }
-      setStoreProducts(next);
-      setStoreReady(SUBSCRIPTION_PLANS.every((plan) => Boolean(next[plan.productId])));
-      setStoreMessage(result.products.length === 0
-        ? 'Les abonnements ne sont pas encore publiés ou disponibles dans Google Play.'
-        : '');
-    } catch (cause) {
-      setStoreMessage(cause instanceof Error ? cause.message : 'Impossible de contacter Google Play Billing.');
-    }
-  }, [billing.billingAvailable, isAndroid]);
-
-  const verifyTransaction = useCallback(async (productId: string, purchaseToken: string) => {
-    const credentials = await db.getWorkspaceCredentials();
-    if (!credentials) throw new Error('Clé de bibliothèque introuvable sur cet appareil.');
-    await verifyGooglePlaySubscription(credentials, productId, purchaseToken);
-    const { NativePurchases } = await import('@capgo/native-purchases');
-    await NativePurchases.acknowledgePurchase({ purchaseToken });
-    await refreshBillingStatus();
-  }, [refreshBillingStatus]);
-
-  useEffect(() => {
-    void loadStore();
-  }, [loadStore]);
-
-  const restore = useCallback(async () => {
-    setBusy(true);
-    setError('');
-    setMessage('');
-    try {
-      const { NativePurchases, PURCHASE_TYPE } = await import('@capgo/native-purchases');
-      await NativePurchases.configure({ autoFinishTransactions: false });
-      await NativePurchases.restorePurchases();
-      const result = await NativePurchases.getPurchases({
-        productType: PURCHASE_TYPE.SUBS,
-        onlyCurrentEntitlements: true,
-      });
-      let restored = false;
-      for (const purchase of result.purchases) {
-        const record = purchase as unknown as { productIdentifier?: string; purchaseToken?: string };
-        if (!record.productIdentifier || !record.purchaseToken) continue;
-        if (!SUBSCRIPTION_PLANS.some((plan) => plan.productId === record.productIdentifier)) continue;
-        await verifyTransaction(record.productIdentifier, record.purchaseToken);
-        restored = true;
-      }
-      await refreshBillingStatus();
-      setMessage(restored ? 'Abonnement vérifié et restauré.' : 'Aucun abonnement actif trouvé dans ce compte Google Play.');
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Impossible de restaurer les achats Google Play.');
-    } finally {
-      setBusy(false);
-    }
-  }, [refreshBillingStatus, verifyTransaction]);
-
-  const manage = useCallback(async () => {
-    try {
-      const { NativePurchases } = await import('@capgo/native-purchases');
-      await NativePurchases.manageSubscriptions();
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Impossible d’ouvrir la gestion Google Play.');
-    }
-  }, []);
-
-  const purchase = useCallback(async (productId: string) => {
-    setBusy(true);
-    setError('');
-    setMessage('');
-    try {
-      const plan = SUBSCRIPTION_PLANS.find((entry) => entry.productId === productId);
-      if (!plan) throw new Error('Formule inconnue.');
-      if (!billing.billingAvailable) throw new Error('La validation Google Play n’est pas encore configurée côté serveur.');
-      const credentials = await db.getWorkspaceCredentials();
-      if (!credentials) throw new Error('Clé de bibliothèque introuvable sur cet appareil.');
-      const selectedOffer = storeProducts[plan.productId];
-      if (!selectedOffer || selectedOffer.basePlanId !== plan.basePlanId) {
-        throw new Error('Cette offre Google Play n’est plus disponible. Actualise les formules puis réessaie.');
-      }
-      const { NativePurchases, PURCHASE_TYPE } = await import('@capgo/native-purchases');
-      await NativePurchases.configure({ autoFinishTransactions: false });
-
-      let replacement: {
-        oldPurchaseToken?: string;
-        oldProductIdentifier?: string;
-        replacementMode?: 'CHARGE_PRORATED_PRICE' | 'DEFERRED';
-      } = {};
-
-      if (currentPlan !== 'free') {
-        const support = await NativePurchases.isSubscriptionReplacementSupported();
-        if (!support.supported) {
-          throw new Error('Cette version de Google Play Billing ne permet pas encore de changer de formule. Mets l’application à jour ou gère ton abonnement dans Google Play.');
-        }
-
-        const currentProductId = currentPlan === 'plus' ? 'threadlens_plus' : 'threadlens_pro';
-        const { purchases } = await NativePurchases.getPurchases({
-          productType: PURCHASE_TYPE.SUBS,
-          appAccountToken: credentials.id,
-          onlyCurrentEntitlements: true,
-        });
-        const currentPurchase = purchases.find((purchase) =>
-          purchase.productIdentifier === currentProductId && Boolean(purchase.purchaseToken),
-        );
-        if (!currentPurchase?.purchaseToken) {
-          throw new Error('Abonnement Google Play introuvable. Restaure d’abord tes achats avant de changer de formule.');
-        }
-
-        const isUpgrade = PLAN_LIMITS[plan.id].items > PLAN_LIMITS[currentPlan].items;
-        replacement = {
-          oldPurchaseToken: currentPurchase.purchaseToken,
-          oldProductIdentifier: currentProductId,
-          replacementMode: isUpgrade ? 'CHARGE_PRORATED_PRICE' : 'DEFERRED',
-        };
-      }
-
-      const result = await NativePurchases.purchaseProduct({
-        productIdentifier: plan.productId,
-        planIdentifier: selectedOffer.basePlanId,
-        ...(selectedOffer.offerToken ? { offerToken: selectedOffer.offerToken } : {}),
-        productType: PURCHASE_TYPE.SUBS,
-        appAccountToken: credentials.id,
-        quantity: 1,
-        autoAcknowledgePurchases: false,
-        ...replacement,
-      });
-      if (!result.purchaseToken) throw new Error('Google Play n’a pas fourni de jeton d’achat vérifiable.');
-      await verifyTransaction(plan.productId, result.purchaseToken);
-      setMessage('ThreadLens ' + plan.name + ' est activé pour cet espace.');
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'L’achat n’a pas pu être finalisé.');
-    } finally {
-      setBusy(false);
-    }
-  }, [billing.billingAvailable, storeProducts, verifyTransaction]);
-
+  const plans = catalogue?.plans?.length ? catalogue.plans : DEFAULT_BILLING_PLANS;
+  const currentPlan = billing.plan;
   const activeUntil = useMemo(() => billing.expiresAt
     ? new Date(billing.expiresAt).toLocaleDateString('fr-FR')
     : null, [billing.expiresAt]);
+  const itemPercent = Math.min(100, (items.length / billing.maxItems) * 100);
+  const collectionPercent = Math.min(100, (collections.length / billing.maxCollections) * 100);
+  const paymentAvailable = !isNative && Boolean(catalogue?.paymentAvailable && billing.billingAvailable);
 
-  const itemPercent = Math.min(100, (items.length / limits.maxItems) * 100);
-  const collectionPercent = Math.min(100, (collections.length / limits.maxCollections) * 100);
+  const refreshCatalogue = useCallback(async () => {
+    try {
+      const data = await getBillingCatalogue();
+      setCatalogue(data);
+      setCatalogueError('');
+    } catch (cause) {
+      setCatalogueError(cause instanceof Error ? cause.message : 'Impossible de charger les tarifs.');
+    }
+  }, []);
+
+  const confirmPayment = useCallback(async (checkoutId: string) => {
+    setBusy(true);
+    setError('');
+    setMessage('Vérification du paiement auprès de SasPay…');
+    try {
+      const credentials = await db.getWorkspaceCredentials();
+      if (!credentials) throw new Error('Clé de bibliothèque introuvable sur cet appareil.');
+      const result = await confirmSasPayCheckout(credentials, checkoutId);
+      await refreshBillingStatus();
+      if (result.payment.status === 'PAID') {
+        setMessage('Paiement confirmé. ThreadLens ' + (result.billing?.plan ?? 'Plus') + ' est actif pour 30 jours.');
+      } else {
+        setMessage('SasPay n’a pas encore confirmé le paiement. Tu peux vérifier à nouveau dans quelques instants.');
+      }
+      if (result.payment.status === 'PAID' || ['FAILED', 'CANCELLED', 'EXPIRED'].includes(result.payment.status)) {
+        clearCheckoutHash();
+      }
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Impossible de vérifier ce paiement.');
+    } finally {
+      setBusy(false);
+    }
+  }, [refreshBillingStatus]);
+
+  useEffect(() => {
+    void refreshCatalogue();
+  }, [refreshCatalogue]);
+
+  useEffect(() => {
+    if (isNative) return;
+    const checkoutId = checkoutIdFromHash();
+    if (checkoutId) void confirmPayment(checkoutId);
+  }, [confirmPayment, isNative]);
+
+  async function submitCheckout(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!selectedPlan || busy) return;
+    setBusy(true);
+    setError('');
+    setMessage('');
+    try {
+      const credentials = await db.getWorkspaceCredentials();
+      if (!credentials) throw new Error('Clé de bibliothèque introuvable sur cet appareil.');
+      const checkout = await createSasPayCheckout(credentials, {
+        plan: selectedPlan.id,
+        customerName,
+        customerEmail,
+      });
+      window.location.assign(checkout.payment.checkoutUrl);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Impossible de démarrer le paiement SasPay.');
+      setBusy(false);
+    }
+  }
+
+  async function verifyPending(): Promise<void> {
+    const pending = billing.pendingPayment;
+    if (!pending) return;
+    await confirmPayment(pending.id);
+  }
 
   return (
     <div className="subscription-area">
@@ -198,8 +122,8 @@ export function SubscriptionPlans() {
           <strong>ThreadLens {currentPlan === 'free' ? 'Gratuit' : currentPlan === 'plus' ? 'Plus' : 'Pro'}</strong>
           <span className="subscription-current-meta">
             {currentPlan === 'free'
-              ? 'Aucun abonnement payant actif.'
-              : 'Valable jusqu’au ' + (activeUntil ?? '—') + (billing.autoRenewing ? ' · renouvellement automatique' : ' · renouvellement non confirmé')}
+              ? 'Aucun accès payant actif.'
+              : 'Valable jusqu’au ' + (activeUntil ?? '—') + ' · renouvellement manuel'}
           </span>
         </div>
         <span className="subscription-current-icon"><Icon name={currentPlan === 'pro' ? 'folder' : currentPlan === 'plus' ? 'check' : 'bookmark'} size={20} /></span>
@@ -207,16 +131,16 @@ export function SubscriptionPlans() {
 
       <div className="subscription-usage" aria-label="Utilisation des quotas">
         <div className="subscription-usage-row">
-          <div><strong>Contenus</strong><span>{items.length.toLocaleString('fr-FR')} / {limits.maxItems.toLocaleString('fr-FR')}</span></div>
+          <div><strong>Contenus</strong><span>{items.length.toLocaleString('fr-FR')} / {billing.maxItems.toLocaleString('fr-FR')}</span></div>
           <div className="subscription-progress"><span style={{ width: itemPercent + '%' }} /></div>
         </div>
         <div className="subscription-usage-row">
-          <div><strong>Collections</strong><span>{collections.length} / {limits.maxCollections}</span></div>
+          <div><strong>Collections</strong><span>{collections.length} / {billing.maxCollections}</span></div>
           <div className="subscription-progress"><span style={{ width: collectionPercent + '%' }} /></div>
         </div>
-        {(items.length > limits.maxItems || collections.length > limits.maxCollections) && (
+        {(items.length > billing.maxItems || collections.length > billing.maxCollections) && (
           <p className="subscription-quota-warning">
-            Tu dépasses la limite de la formule actuelle. Tes données restent intactes, mais les nouvelles créations seront bloquées jusqu’à repasser sous le quota ou à choisir une formule supérieure.
+            Tu dépasses la limite de ta formule. Tes données restent intactes, mais les nouvelles créations au-delà du quota sont bloquées.
           </p>
         )}
       </div>
@@ -226,74 +150,81 @@ export function SubscriptionPlans() {
         <span>Recherche · notes et passages · tags · collections · export JSON/CSV · synchronisation cloud</span>
       </div>
 
-      <div className="subscription-plans">
-        {SUBSCRIPTION_PLANS.map((plan) => {
-          const selected = currentPlan === plan.id;
-          const targetLimits = PLAN_LIMITS[plan.id];
-          const storeProduct = storeProducts[plan.productId];
-          const canBuy = isAndroid && billing.billingAvailable && storeReady && Boolean(storeProduct?.priceString) && !busy;
-          return (
-            <article key={plan.id} className={'subscription-plan' + (plan.highlighted ? ' subscription-plan-highlighted' : '')}>
-              <div className="subscription-plan-heading">
-                <h3>{'ThreadLens ' + plan.name}</h3>
-                {plan.highlighted && <span className="subscription-plan-badge">Grande bibliothèque</span>}
-              </div>
-              <p className="subscription-plan-price">
-                <strong>{storeProduct?.priceString ?? plan.priceLabel}</strong>
-                <span>/ mois</span>
-              </p>
-              <p className="subscription-plan-audience">{plan.audience}</p>
-              <div className="subscription-plan-details">
-                <span className="subscription-plan-details-label">Limites mensuelles</span>
-                <ul>
-                  <li>{targetLimits.items.toLocaleString('fr-FR')} contenus maximum</li>
-                  <li>{targetLimits.collections} collections maximum</li>
-                </ul>
-                <span className="subscription-plan-details-label">Avantages</span>
-                <ul>{plan.benefits.map((benefit) => <li key={benefit}>{benefit}</li>)}</ul>
-              </div>
-              <button
-                type="button"
-                className={'button' + (plan.highlighted ? ' primary' : '')}
-                disabled={selected ? !isAndroid : !canBuy}
-                onClick={() => {
-                  if (selected && isAndroid) void manage();
-                  else if (!selected) void purchase(plan.productId);
-                }}
-              >
-                {selected
-                  ? isAndroid ? 'Gérer mon abonnement' : 'Abonnement géré via Google Play'
-                  : busy
-                    ? 'Vérification…'
-                    : canBuy
-                      ? 'Choisir cette formule'
-                      : isAndroid
-                        ? 'Bientôt disponible sur Google Play'
-                        : 'Disponible dans l’application Android'}
-              </button>
-              <p className="subscription-plan-status">
-                {selected ? 'Ton abonnement actuel.' : 'Prix cible USD · tarif Play local affiché avant achat.'}
-              </p>
-            </article>
-          );
-        })}
-      </div>
+      {isNative ? (
+        <div className="subscription-native-note">
+          <Icon name="shield-check" size={18}/>
+          <div><strong>Gestion des accès sur Android</strong><p>Cette version Android permet de consulter les accès déjà associés à ta bibliothèque. Les paiements SasPay sont proposés uniquement sur le site Web, pas depuis l’application.</p></div>
+        </div>
+      ) : (
+        <>
+          <div className="subscription-plans">
+            {plans.map((plan) => {
+              const selected = currentPlan === plan.id && Boolean(activeUntil);
+              return (
+                <article key={plan.id} className={'subscription-plan' + (plan.highlighted ? ' subscription-plan-highlighted' : '')}>
+                  <div className="subscription-plan-heading">
+                    <h3>ThreadLens {plan.name}</h3>
+                    {plan.highlighted && <span className="subscription-plan-badge">Bibliothèque avancée</span>}
+                  </div>
+                  <p className="subscription-plan-price"><strong>{formatXof(plan.amountXof)}</strong><span>/ 30 jours</span></p>
+                  <p className="subscription-plan-audience">{plan.audience}</p>
+                  <div className="subscription-plan-details">
+                    <span className="subscription-plan-details-label">Capacité incluse</span>
+                    <ul><li>{plan.limits.items.toLocaleString('fr-FR')} contenus maximum</li><li>{plan.limits.collections} collections maximum</li></ul>
+                    <span className="subscription-plan-details-label">Avantages</span>
+                    <ul>{plan.benefits.map((benefit) => <li key={benefit}>{benefit}</li>)}</ul>
+                  </div>
+                  <button
+                    type="button"
+                    className={'button' + (plan.highlighted ? ' primary' : '')}
+                    disabled={selected || !paymentAvailable || busy}
+                    onClick={() => { setSelectedPlan(plan); setError(''); setMessage(''); }}
+                  >
+                    {selected ? 'Formule actuelle' : paymentAvailable ? 'Choisir ' + plan.name : 'Paiement bientôt disponible'}
+                  </button>
+                  <p className="subscription-plan-status">
+                    {selected ? 'Accès actif jusqu’au ' + (activeUntil ?? '—') : 'Accès de 30 jours · renouvellement manuel'}
+                  </p>
+                </article>
+              );
+            })}
+          </div>
 
-      <div className="subscription-actions">
-        {isAndroid && (
-          <button type="button" className="button" onClick={() => void restore()} disabled={busy || !billing.billingAvailable}>
-            Restaurer mes achats
-          </button>
-        )}
-        {!billing.billingAvailable && (
-          <p className="subscription-plan-status">
-            La validation des achats n’est pas encore configurée côté serveur. Aucun achat ne sera accepté ni débloqué avant cette vérification.
-          </p>
-        )}
-        {storeMessage && <p className="muted small" role="status">{storeMessage}</p>}
-        {message && <p className="success small" role="status">{message}</p>}
-        {error && <p className="error small" role="alert">{error}</p>}
-      </div>
+          {selectedPlan && (
+            <form className="saspay-checkout-form" onSubmit={(event) => void submitCheckout(event)}>
+              <div><span className="subscription-overline">FINALISER LE PAIEMENT</span><h3>ThreadLens {selectedPlan.name} · {formatXof(selectedPlan.amountXof)}</h3><p>Ton accès sera activé pour 30 jours uniquement après confirmation du paiement par SasPay.</p></div>
+              <div className="row">
+                <div className="field"><label htmlFor="saspay-customer-name">Nom complet</label><input id="saspay-customer-name" value={customerName} onChange={(event) => setCustomerName(event.target.value)} autoComplete="name" required maxLength={120}/></div>
+                <div className="field"><label htmlFor="saspay-customer-email">Adresse e-mail</label><input id="saspay-customer-email" type="email" value={customerEmail} onChange={(event) => setCustomerEmail(event.target.value)} autoComplete="email" required maxLength={254}/></div>
+              </div>
+              <div className="row-buttons">
+                <button type="submit" className="button primary" disabled={busy || !paymentAvailable}>{busy ? 'Préparation du paiement…' : 'Continuer vers SasPay' } <Icon name="arrow-up-right" size={15}/></button>
+                <button type="button" className="button" onClick={() => setSelectedPlan(null)} disabled={busy}>Annuler</button>
+              </div>
+            </form>
+          )}
+
+          {billing.pendingPayment && (
+            <div className="subscription-pending-payment">
+              <div><strong>Un paiement est en attente</strong><p>Commande {billing.pendingPayment.id.slice(0, 8).toUpperCase()} · {formatXof(billing.pendingPayment.amountXof)}</p></div>
+              <div className="row-buttons">
+                <button className="button" type="button" onClick={() => window.location.assign(billing.pendingPayment!.checkoutUrl)}>Reprendre le paiement</button>
+                <button className="button" type="button" onClick={() => void verifyPending()} disabled={busy}>Vérifier le paiement</button>
+              </div>
+            </div>
+          )}
+
+          {!paymentAvailable && (
+            <p className="subscription-plan-status">
+              {catalogueError || 'Les paiements en ligne ne sont pas encore activés. Aucun montant ne sera débité depuis ThreadLens tant que le compte marchand SasPay et ses clés ne sont pas configurés.'}
+            </p>
+          )}
+          <p className="subscription-plan-status">SasPay traite le paiement sur sa page sécurisée. ThreadLens ne reçoit pas les données de carte ou de portefeuille mobile. Le renouvellement est manuel ; aucun débit automatique n’est programmé.</p>
+        </>
+      )}
+
+      {message && <p className="success small" role="status">{message}</p>}
+      {error && <p className="error small" role="alert">{error}</p>}
     </div>
   );
 }
