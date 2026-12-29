@@ -55,6 +55,17 @@ function createDb() {
           if (row?.workspace_id === workspaceId && row.status === expected) row.status = status;
           return { meta: { changes: 1 } };
         }
+        if (sql.startsWith("UPDATE workspace_payments SET status = 'EXPIRED' WHERE workspace_id = ?")) {
+          const [workspaceId, now] = params;
+          let changes = 0;
+          for (const row of invoices.values()) {
+            if (row.workspace_id === workspaceId && ['CREATING', 'PENDING'].includes(row.status) && row.expires_at_ms <= now) {
+              row.status = 'EXPIRED';
+              changes += 1;
+            }
+          }
+          return { meta: { changes } };
+        }
         if (sql.startsWith("UPDATE workspace_payments SET status = 'EXPIRED'")) {
           const row = invoices.get(params[0]);
           if (row?.workspace_id === params[1] && row.status === 'PENDING') row.status = 'EXPIRED';
@@ -246,6 +257,56 @@ test('does not grant access when verified amount differs from the invoice', asyn
     });
     assert.equal(result.status, 409);
     assert.equal(env.DB.entitlements.has(workspace.id), false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('expires abandoned invoices before creating a new checkout', async () => {
+  const env = createEnv();
+  const oldInvoiceId = '4f6f77b1-31b5-47f5-a90a-c85fa5bb1642';
+  env.DB.invoices.set(oldInvoiceId, {
+    id: oldInvoiceId,
+    workspace_id: workspace.id,
+    plan: 'plus',
+    amount_xof: 1500,
+    currency: 'XOF',
+    status: 'PENDING',
+    provider_checkout_session_id: 'expired-session-123',
+    provider_transaction_id: null,
+    checkout_url: 'https://sandbox-checkout.saspay.me/checkout/expired',
+    created_at: Date.now() - 60 * 60 * 1000,
+    expires_at_ms: Date.now() - 1,
+    paid_at_ms: null,
+  });
+
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    assert.equal(url, 'https://sandbox-api.saspay.me/api/v1/checkout-sessions/');
+    return response({
+      success: true,
+      data: {
+        id: 'session-fresh-12345',
+        checkout_url: 'https://sandbox-checkout.saspay.me/checkout/fresh',
+        status: 'PENDING',
+      },
+    });
+  };
+
+  try {
+    const request = new Request(origin + '/api/billing/checkout', {
+      method: 'POST',
+      headers: { origin, 'content-type': 'application/json' },
+      body: JSON.stringify({ plan: 'plus', customerName: 'Ada Demo', customerEmail: 'ada@example.com' }),
+    });
+    const result = await handleSasPayApi({
+      request, env, origin, pathname: '/api/billing/checkout', workspace, jsonResponse, readWorkspaceJson,
+    });
+    const body = await result.json();
+    assert.equal(result.status, 201);
+    assert.equal(body.payment.status, 'PENDING');
+    assert.equal(env.DB.invoices.get(oldInvoiceId).status, 'EXPIRED');
+    assert.equal([...env.DB.invoices.values()].filter((invoice) => invoice.status === 'PENDING').length, 1);
   } finally {
     globalThis.fetch = originalFetch;
   }
