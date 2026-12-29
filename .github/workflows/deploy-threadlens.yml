@@ -95,10 +95,13 @@ jobs:
             sleep 10
           done
 
-          for path in / /privacy /support; do
+          for path in / /privacy /support /terms/; do
             status="$(curl "${browser_headers[@]}" --location --max-redirs 5 --connect-timeout 15 --max-time 30 --fail --silent --show-error --output /dev/null --write-out '%{http_code}' "https://$hostname$path")"
             test "$status" = '200'
           done
+
+          plans_body="$(curl "${browser_headers[@]}" --location --max-redirs 5 --connect-timeout 15 --max-time 30 --fail --silent --show-error "https://$hostname/api/billing/plans")"
+          grep -q '"currency":"XOF"' <<<"$plans_body"
 
           api_status="$(curl "${browser_headers[@]}" --location --max-redirs 5 --connect-timeout 15 --max-time 30 \
             --silent --show-error --output /dev/null --write-out '%{http_code}' \
