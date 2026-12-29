@@ -139,12 +139,12 @@ test('creates a single hosted checkout session and reuses the pending invoice', 
     });
   };
   try {
-    const request = new Request(origin + '/api/billing/checkout', {
+    const createRequest = () => new Request(origin + '/api/billing/checkout', {
       method: 'POST',
       headers: { origin, 'content-type': 'application/json' },
       body: JSON.stringify({ plan: 'plus', customerName: 'Ada Demo', customerEmail: 'ada@example.com' }),
     });
-    const handler = () => handleSasPayApi({ request, env, origin, pathname: '/api/billing/checkout', workspace, jsonResponse, readWorkspaceJson });
+    const handler = () => handleSasPayApi({ request: createRequest(), env, origin, pathname: '/api/billing/checkout', workspace, jsonResponse, readWorkspaceJson });
     const first = await handler();
     const firstBody = await first.json();
     assert.equal(first.status, 201);
