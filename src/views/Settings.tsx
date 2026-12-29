@@ -113,7 +113,7 @@ export function Settings() {
           <input type="checkbox" checked={settings.saveSearchHistory} onChange={(e) => updateSettings({ saveSearchHistory: e.target.checked })} />
           Garder l’historique de mes recherches
         </label>
-        <p><a href="/privacy">Lire la politique de confidentialité</a> · <a href="/support">Contacter le support</a></p>
+        <p><a href="/privacy">Lire la politique de confidentialité</a> · <a href="/terms/">Conditions de paiement</a> · <a href="/support">Contacter le support</a></p>
         <button type="button" className="button" onClick={clearHistory} disabled={history.length === 0}>
           Effacer l’historique de recherche ({history.length})
         </button>
