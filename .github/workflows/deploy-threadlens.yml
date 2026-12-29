@@ -86,4 +86,298 @@ jobs:
           done
 
           robots="$(curl --fail --silent --show-error "$THREADLENS_STAGING_URL/robots.txt")"
-          grep -q '^User-agent: \*$'
+          grep -q '^User-agent: \*          plans="$(curl --fail --silent --show-error "$THREADLENS_STAGING_URL/api/billing/plans")"
+          grep -q '"currency":"XOF"' <<<"$plans"
+          grep -q '"renewal":"manual"' <<<"$plans"
+
+          metadata_status="$(
+            curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
+              -H 'content-type: application/json' \
+              --data '{"url":"http://127.0.0.1","platform":"web"}' \
+              "$THREADLENS_STAGING_URL/api/metadata"
+          )"
+          test "$metadata_status" = "422"
+
+  mobile-web:
+    name: Tester le parcours tactile 360px et 390px
+    needs: deploy-staging
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Installer les dépendances et Playwright
+        run: |
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          npm run verify:lockfile
+          npm ci --no-audit --no-fund
+          npm install --no-save --package-lock=false playwright
+          npx playwright install --with-deps chromium
+      - name: Exécuter le parcours landing, onboarding, bibliothèque et checkout simulé
+        run: node scripts/mobile-ui-validation.mjs
+      - name: Publier les captures de test
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: threadlens-mobile-ui-evidence
+          path: mobile-evidence/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  build-android:
+    name: Compiler et vérifier l'APK Android staging
+    needs: deploy-staging
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
+      - name: Installer Android API 37 et Build Tools 37
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager --channel=3 --install 'platforms;android-37.0' 'build-tools;37.0.0' 'platform-tools'
+          test -s "$ANDROID_HOME/platforms/android-37.0/android.jar"
+          test -x "$ANDROID_HOME/build-tools/37.0.0/apksigner"
+      - name: Vérifier le lockfile et installer le projet
+        run: |
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          npm run verify:lockfile
+          npm ci --no-audit --no-fund
+      - name: Construire l'application embarquée avec l'API staging
+        env:
+          VITE_METADATA_API_BASE_URL: https://threadlens-staging.mn4043607.workers.dev
+        run: npm run build:android
+      - name: Générer le projet Android Capacitor
+        run: |
+          npm run android:setup
+          npx cap sync android
+      - name: Compiler l'APK Debug
+        working-directory: android
+        run: ./gradlew --no-daemon assembleDebug
+      - name: Vérifier l'APK
+        run: |
+          test -s android/app/build/outputs/apk/debug/app-debug.apk
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose android/app/build/outputs/apk/debug/app-debug.apk
+          sha256sum android/app/build/outputs/apk/debug/app-debug.apk
+      - name: Publier l'APK staging
+        uses: actions/upload-artifact@v4
+        with:
+          name: threadlens-staging-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+ <<<"$robots"
+          grep -q '^Sitemap: https://threadlens.scholasync.com/sitemap.xml          plans="$(curl --fail --silent --show-error "$THREADLENS_STAGING_URL/api/billing/plans")"
+          grep -q '"currency":"XOF"' <<<"$plans"
+          grep -q '"renewal":"manual"' <<<"$plans"
+
+          metadata_status="$(
+            curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
+              -H 'content-type: application/json' \
+              --data '{"url":"http://127.0.0.1","platform":"web"}' \
+              "$THREADLENS_STAGING_URL/api/metadata"
+          )"
+          test "$metadata_status" = "422"
+
+  mobile-web:
+    name: Tester le parcours tactile 360px et 390px
+    needs: deploy-staging
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Installer les dépendances et Playwright
+        run: |
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          npm run verify:lockfile
+          npm ci --no-audit --no-fund
+          npm install --no-save --package-lock=false playwright
+          npx playwright install --with-deps chromium
+      - name: Exécuter le parcours landing, onboarding, bibliothèque et checkout simulé
+        run: node scripts/mobile-ui-validation.mjs
+      - name: Publier les captures de test
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: threadlens-mobile-ui-evidence
+          path: mobile-evidence/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  build-android:
+    name: Compiler et vérifier l'APK Android staging
+    needs: deploy-staging
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
+      - name: Installer Android API 37 et Build Tools 37
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager --channel=3 --install 'platforms;android-37.0' 'build-tools;37.0.0' 'platform-tools'
+          test -s "$ANDROID_HOME/platforms/android-37.0/android.jar"
+          test -x "$ANDROID_HOME/build-tools/37.0.0/apksigner"
+      - name: Vérifier le lockfile et installer le projet
+        run: |
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          npm run verify:lockfile
+          npm ci --no-audit --no-fund
+      - name: Construire l'application embarquée avec l'API staging
+        env:
+          VITE_METADATA_API_BASE_URL: https://threadlens-staging.mn4043607.workers.dev
+        run: npm run build:android
+      - name: Générer le projet Android Capacitor
+        run: |
+          npm run android:setup
+          npx cap sync android
+      - name: Compiler l'APK Debug
+        working-directory: android
+        run: ./gradlew --no-daemon assembleDebug
+      - name: Vérifier l'APK
+        run: |
+          test -s android/app/build/outputs/apk/debug/app-debug.apk
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose android/app/build/outputs/apk/debug/app-debug.apk
+          sha256sum android/app/build/outputs/apk/debug/app-debug.apk
+      - name: Publier l'APK staging
+        uses: actions/upload-artifact@v4
+        with:
+          name: threadlens-staging-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+ <<<"$robots"
+          robots_type="$(curl --silent --show-error --head "$THREADLENS_STAGING_URL/robots.txt" | tr -d '\r' | grep -i '^content-type:' | tail -1)"
+          grep -qi 'text/plain' <<<"$robots_type"
+
+          sitemap="$(curl --fail --silent --show-error "$THREADLENS_STAGING_URL/sitemap.xml")"
+          sitemap_type="$(curl --silent --show-error --head "$THREADLENS_STAGING_URL/sitemap.xml" | tr -d '\r' | grep -i '^content-type:' | tail -1)"
+          grep -qi 'application/xml' <<<"$sitemap_type"
+          grep -q '<urlset' <<<"$sitemap"
+          grep -q 'https://threadlens.scholasync.com/privacy/' <<<"$sitemap"
+          grep -q 'https://threadlens.scholasync.com/support/' <<<"$sitemap"
+          grep -q 'https://threadlens.scholasync.com/terms/' <<<"$sitemap"
+
+          plans="$(curl --fail --silent --show-error "$THREADLENS_STAGING_URL/api/billing/plans")"
+          grep -q '"currency":"XOF"' <<<"$plans"
+          grep -q '"renewal":"manual"' <<<"$plans"
+
+          metadata_status="$(
+            curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
+              -H 'content-type: application/json' \
+              --data '{"url":"http://127.0.0.1","platform":"web"}' \
+              "$THREADLENS_STAGING_URL/api/metadata"
+          )"
+          test "$metadata_status" = "422"
+
+  mobile-web:
+    name: Tester le parcours tactile 360px et 390px
+    needs: deploy-staging
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Installer les dépendances et Playwright
+        run: |
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          npm run verify:lockfile
+          npm ci --no-audit --no-fund
+          npm install --no-save --package-lock=false playwright
+          npx playwright install --with-deps chromium
+      - name: Exécuter le parcours landing, onboarding, bibliothèque et checkout simulé
+        run: node scripts/mobile-ui-validation.mjs
+      - name: Publier les captures de test
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: threadlens-mobile-ui-evidence
+          path: mobile-evidence/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  build-android:
+    name: Compiler et vérifier l'APK Android staging
+    needs: deploy-staging
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
+      - name: Installer Android API 37 et Build Tools 37
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager --channel=3 --install 'platforms;android-37.0' 'build-tools;37.0.0' 'platform-tools'
+          test -s "$ANDROID_HOME/platforms/android-37.0/android.jar"
+          test -x "$ANDROID_HOME/build-tools/37.0.0/apksigner"
+      - name: Vérifier le lockfile et installer le projet
+        run: |
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          npm run verify:lockfile
+          npm ci --no-audit --no-fund
+      - name: Construire l'application embarquée avec l'API staging
+        env:
+          VITE_METADATA_API_BASE_URL: https://threadlens-staging.mn4043607.workers.dev
+        run: npm run build:android
+      - name: Générer le projet Android Capacitor
+        run: |
+          npm run android:setup
+          npx cap sync android
+      - name: Compiler l'APK Debug
+        working-directory: android
+        run: ./gradlew --no-daemon assembleDebug
+      - name: Vérifier l'APK
+        run: |
+          test -s android/app/build/outputs/apk/debug/app-debug.apk
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose android/app/build/outputs/apk/debug/app-debug.apk
+          sha256sum android/app/build/outputs/apk/debug/app-debug.apk
+      - name: Publier l'APK staging
+        uses: actions/upload-artifact@v4
+        with:
+          name: threadlens-staging-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
