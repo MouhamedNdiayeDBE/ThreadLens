@@ -76,11 +76,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          curl --fail --silent --show-error "$THREADLENS_STAGING_URL/healthz" | tee /tmp/health.json
+          curl --location --max-redirs 5 --fail --silent --show-error "$THREADLENS_STAGING_URL/healthz" | tee /tmp/health.json
           grep -q '"service":"threadlens"' /tmp/health.json
 
           for path in / /privacy /support /terms/; do
-            status="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "$THREADLENS_STAGING_URL$path")"
+            status="$(curl --location --max-redirs 5 --silent --show-error --output /dev/null --write-out '%{http_code}' "$THREADLENS_STAGING_URL$path")"
+            echo "$path => HTTP $status"
             test "$status" = "200"
           done
 
