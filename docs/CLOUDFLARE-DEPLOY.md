@@ -85,3 +85,27 @@ Le Worker de production `threadlens` conserve uniquement son Custom Domain `thre
 Le Worker `threadlens-staging` conserve son URL persistante `threadlens-staging.mn4043607.workers.dev` pour les tests, mais ses Version/Preview URLs restent désactivées. Il utilise sa propre base D1 staging et la même politique d'échantillonnage/redaction. Un push sur `main` continue de publier uniquement staging ; la publication de production reste un workflow manuel avec confirmation `DEPLOY_THREADLENS_PRODUCTION`.
 
 Les valeurs d'échantillonnage limitent le volume, mais elles ne garantissent pas la capture de chaque erreur rare. Les événements de paiement et preuves financières ne doivent pas dépendre de Workers Logs/Traces. Le compte Cloudflare partagé est sur Free avec un plafond d'ingestion Observability quotidien de 500 MB ; vérifier la consommation du compte avant d'augmenter les taux.
+
+## Incident de production — 30 décembre 2026
+
+Le workflow manuel `ThreadLens — Déploiement production`, run [52806600985](https://github.com/MouhamedNdiayeDBE/ThreadLens/actions/runs/52806600985), s'est arrêté dans le job `Migrer D1 et déployer ThreadLens production` (job `163457344882`), à l'étape de pré-vérification des secrets.
+
+**Cause exacte observée dans les logs :** le secret GitHub `CLOUDFLARE_D1_PROD_API_TOKEN` était absent. Ce n'était pas une erreur SQL ni un refus d'accès renvoyé par D1 : l'étape a arrêté le job avant les tests, la migration, le déploiement Worker et les smoke tests. Aucune écriture D1 ni publication Worker n'a été effectuée par ce run.
+
+### Correction requise dans GitHub
+
+1. Dans Cloudflare, créer un jeton API distinct pour les migrations, avec la permission **Account D1 Edit** sur le compte ThreadLens.
+2. Dans GitHub, ouvrir `MouhamedNdiayeDBE/ThreadLens` → **Settings** → **Secrets and variables** → **Actions** → **New repository secret**.
+3. Nom exact : `CLOUDFLARE_D1_PROD_API_TOKEN`. Coller la valeur du jeton Cloudflare puis enregistrer.
+4. Conserver `CLOUDFLARE_API_TOKEN` séparé : il sert au déploiement du Worker et ne doit pas être élargi pour remplacer le jeton D1.
+5. Après vérification des secrets et des prérequis marchands, relancer manuellement le workflow et saisir exactement `DEPLOY_THREADLENS_PRODUCTION`.
+
+**Limite importante de Cloudflare :** `Account D1 Edit` est une permission au niveau du compte, non au niveau d'une base individuelle. Sur le compte actuel, ce jeton peut donc agir sur `threadlens-prod` et `threadlens-staging`, même si la commande de migration cible explicitement `threadlens-prod`. Pour une isolation stricte, déplacer la base de production dans un compte Cloudflare séparé ou isoler les migrations dans un service d'administration dédié.
+
+### État D1 production observé en lecture seule après l'échec
+
+La lecture de `sqlite_master` a montré les tables `workspaces`, `library_records` et `_cf_KV`, sans registre `d1_migrations`, ni tables `workspace_payments` et `workspace_entitlements`. Aucune donnée n'a été modifiée pendant cette vérification.
+
+### Ajustement du workflow
+
+La pré-vérification des secrets est déplacée après l'installation, les tests et le build PWA, juste avant la première commande de migration. Ainsi, une absence de secret ne masque plus l'état des tests et de la compilation. La barrière reste bloquante avant toute écriture ou publication de production.
