@@ -30,31 +30,26 @@ Le workflow `.github/workflows/deploy-threadlens.yml` :
 
 **Un push sur `main` ne modifie plus `threadlens-prod` et ne publie plus automatiquement le domaine de production.**
 
-### Production : exécution manuelle avec confirmation exacte
+### Production : déploiement centralisé depuis EcoleOS
 
-**Limite de permissions Cloudflare :** les permissions API D1 sont accordées au niveau du compte Cloudflare, pas au niveau d'un identifiant D1 individuel. Dans le compte actuel, la liste D1 ne contient que `threadlens-prod` et `threadlens-staging`. Un jeton `Account D1 Edit` pourra donc agir sur les deux bases. Le workflow ci-dessous cible explicitement `threadlens-prod`, mais cela ne restreint pas le pouvoir du jeton lui-même.
+Le workflow autonome de production a été retiré de ce dépôt pour éviter de dupliquer les secrets Cloudflare. Le déploiement de production est désormais centralisé dans le dépôt **MouhamedNdiayeDBE/EcoleOS**, fichier `.github/workflows/threadlens-production.yml`.
 
-Le workflow `.github/workflows/deploy-threadlens-production.yml` n'est déclenché que par `workflow_dispatch`. Il exige la saisie exacte de :
+Il récupère le code ThreadLens depuis `main`, exécute les tests serveur/Worker, les tests UI, TypeScript et le build PWA, puis applique les migrations sur `threadlens-prod`, publie le Worker `threadlens` et vérifie le domaine et les API.
 
-```text
-DEPLOY_THREADLENS_PRODUCTION
-```
+Pour lancer la production :
+1. Ouvrir le dépôt **EcoleOS** → **Actions** → **ThreadLens — production via EcoleOS**.
+2. Lancer le workflow depuis la branche `main`.
+3. Saisir exactement `DEPLOY_THREADLENS_PRODUCTION`.
 
-Avant exécution, ajouter deux secrets GitHub :
+Le workflow utilise les secrets déjà enregistrés dans l'environnement GitHub `production` d'EcoleOS :
+- `CLOUDFLARE_API_TOKEN` : le même jeton que celui utilisé pour publier EcoleOS ;
+- `CLOUDFLARE_ACCOUNT_ID` : l'identifiant du compte Cloudflare.
 
-- `CLOUDFLARE_API_TOKEN` : jeton utilisé pour publier Worker + routes. Droits requis : Workers Admin au niveau du compte, Workers Routes Write sur la zone `scholasync.com`, Zone Read sur cette zone.
-- `CLOUDFLARE_D1_PROD_API_TOKEN` : jeton distinct avec `Account D1 Edit` sur le compte Cloudflare `d7fdb76575ab4fbc507cfd4d0e7859e9`. **Cloudflare ne permet pas de limiter ce droit à une base D1 individuelle** : il couvre les deux bases D1 de ce compte (`threadlens-prod` et `threadlens-staging`). Le workflow n'utilise ce jeton que dans la commande ciblée `wrangler d1 migrations apply threadlens-prod`.
+Le jeton doit conserver `Account Workers Scripts Edit` et disposer également de `Account D1 Edit`. **Aucun secret Cloudflare ni second jeton D1 n'est requis dans le dépôt ThreadLens pour la production.** La modification des permissions du jeton existant doit être faite dans Cloudflare, sans rotation de sa valeur, afin que le secret GitHub déjà enregistré dans EcoleOS reste utilisable.
 
-Le jeton D1 séparé évite d'élargir le jeton de déploiement Worker, mais sa portée reste le service D1 de tout le compte (actuellement les bases `threadlens-prod` et `threadlens-staging`). Il ne s'agit pas d'une isolation de permission au niveau base. Pour une isolation stricte, la base de production doit être déplacée dans un compte Cloudflare dédié, ou les migrations doivent passer par un service d'administration isolé déjà lié uniquement à cette base. La valeur des secrets n'est jamais stockée dans le dépôt.
+Attention : `Account D1 Edit` est une permission au niveau du compte Cloudflare. Elle couvre donc les bases `threadlens-prod` et `threadlens-staging` présentes dans ce compte. Le workflow central ne cible que `threadlens-prod`, mais la portée du jeton n'est pas limitée à cette seule base.
 
-## Migration initiale de production
-
-La base de production contient déjà les tables créées par l'installation historique. Le workflow manuel applique les migrations versionnées :
-- `0001_initial.sql` utilise `CREATE TABLE/INDEX IF NOT EXISTS` pour conserver les tables existantes ;
-- `0002_google_play_subscriptions.sql` ajoute le marqueur de migration legacy et la table historique des abonnements ;
-- `0003_saspay_billing.sql` ajoute `workspace_entitlements` et `workspace_payments`.
-
-La première application initialise également le registre `d1_migrations`. Ne pas exécuter ces migrations manuellement en parallèle du workflow. Le workflow attend le succès des migrations avant tout déploiement du Worker.
+La production reste strictement manuelle : aucun push ThreadLens, build staging ou simple CI ne lance de migration ni de publication production. Les protections du Worker, les vérifications de santé et la confirmation exacte sont conservées.
 
 ## SasPay
 
@@ -110,25 +105,12 @@ La lecture de `sqlite_master` a montré les tables `workspaces`, `library_record
 
 La pré-vérification des secrets est déplacée après l'installation, les tests et le build PWA, juste avant la première commande de migration. Ainsi, une absence de secret ne masque plus l'état des tests et de la compilation. La barrière reste bloquante avant toute écriture ou publication de production.
 
-## Correction du secret dans l'environnement GitHub — 30 décembre 2026
+## Centralisation des secrets et du déploiement — 30 décembre 2026
 
-Le run [52808351202](https://github.com/MouhamedNdiayeDBE/ThreadLens/actions/runs/52808351202), job `163463450739`, a exécuté avec succès les tests serveur/Worker, les tests UI, TypeScript et le build PWA. Il s'est arrêté juste avant la première écriture : le log montre `CLOUDFLARE_API_TOKEN: ***` et `CLOUDFLARE_D1_PROD_API_TOKEN:` vide. Les migrations, le déploiement Worker et les smoke tests ont été ignorés. Il n'y a donc pas eu de migration ni de déploiement par ce run.
+Le déploiement de production ThreadLens est géré par le workflow `ThreadLens — production via EcoleOS` dans le dépôt EcoleOS. Il utilise les secrets existants de l'environnement GitHub `production` d'EcoleOS, sans recopier de valeur secrète dans le dépôt ThreadLens.
 
-### Pourquoi le secret peut rester vide
+Le jeton Cloudflare partagé a été mis à jour pour conserver ses droits Workers et ajouter `Account D1 Edit`. Le workflow utilise ce même jeton pour exécuter les migrations D1 de `threadlens-prod` puis publier le Worker. Le secret `CLOUDFLARE_D1_PROD_API_TOKEN` n'est plus nécessaire pour la production ThreadLens.
 
-GitHub expose les secrets d'un **environnement** uniquement aux jobs qui déclarent cet environnement. Le job de production ne déclarait pas `environment: Production`. Si le jeton D1 a été enregistré dans **Settings → Environments → Production → Environment secrets**, l'expression `${{ secrets.CLOUDFLARE_D1_PROD_API_TOKEN }}` était donc vide dans ce job.
+La permission D1 est compte-entière et couvre aussi `threadlens-staging` dans le compte Cloudflare partagé. La commande de migration reste explicitement ciblée sur `threadlens-prod`. Pour éviter toute opération involontaire, la migration n'est exécutée qu'après saisie exacte de `DEPLOY_THREADLENS_PRODUCTION` dans le workflow EcoleOS.
 
-Le workflow est maintenant lié explicitement à l'environnement `Production`. Les secrets d'environnement deviennent accessibles ; les secrets Actions enregistrés au niveau du dépôt restent également utilisables.
-
-### Configuration attendue
-
-Dans `MouhamedNdiayeDBE/ThreadLens` → **Settings → Environments → Production → Environment secrets**, ajouter (ou vérifier) :
-
-- `CLOUDFLARE_API_TOKEN` : jeton distinct utilisé pour publier le Worker.
-- `CLOUDFLARE_D1_PROD_API_TOKEN` : jeton distinct avec `Account D1 Edit`.
-
-Ces secrets peuvent aussi être stockés au niveau du dépôt dans **Settings → Secrets and variables → Actions → Repository secrets**, à condition qu'aucun secret d'environnement homonyme ne le remplace par une valeur vide.
-
-Configurer l'environnement `Production` avec les branches de déploiement autorisées (`main`) et, lorsque possible, un approbateur requis. Le workflow reste manuel et exige toujours `DEPLOY_THREADLENS_PRODUCTION`.
-
-**Important :** lier l'environnement rend ses secrets visibles au job, mais ne crée pas le jeton Cloudflare. Si `CLOUDFLARE_D1_PROD_API_TOKEN` n'existe pas encore ou a été créé avec de mauvaises permissions, le contrôle restera bloquant. Ne pas contourner ce garde-fou en réutilisant le jeton Worker.
+Le workflow ThreadLens de push reste limité au staging et à l'APK staging. Il conserve ses réglages de staging ; la centralisation décrite ici concerne uniquement la production.
