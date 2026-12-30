@@ -77,38 +77,30 @@ export function LandingPage({ onStart }: { onStart: () => void }) {
             </div>
           </div>
 
-          <div className="marketing-product-stage" aria-label="Aperçu de la bibliothèque ThreadLens">
-            <div className="marketing-stage-glow"/>
-            <div className="marketing-app-window">
-              <div className="marketing-window-top">
-                <div className="marketing-window-brand"><img src="/assets/threadlens-play-icon-512.png" alt=""/> ThreadLens</div>
-                <span className="marketing-window-private"><i/> ESPACE PRIVÉ</span>
-              </div>
-              <div className="marketing-window-body">
-                <div className="marketing-window-heading">
-                  <div><span>TA BIBLIOTHÈQUE</span><h2>Les idées à retrouver.</h2></div>
-                  <span className="marketing-window-count">03 éléments</span>
-                </div>
-                <div className="marketing-search"><Icon name="search" size={16}/><span>Rechercher un lien, une note, un sujet…</span><kbd>/</kbd></div>
-                <article className="marketing-resource">
-                  <span className="marketing-resource-icon youtube"><Icon name="globe" size={19}/></span>
-                  <div className="marketing-resource-copy"><small>YOUTUBE · VIDÉO</small><strong>Comprendre les bases d’un bon système de design</strong><p><Icon name="file-text" size={13}/> À reprendre pour mon prochain projet.</p><div><b>DESIGN</b><b>À REVOIR</b></div></div>
-                  <Icon name="bookmark" size={18}/>
-                </article>
-                <article className="marketing-resource">
-                  <span className="marketing-resource-icon article"><Icon name="file-text" size={19}/></span>
-                  <div className="marketing-resource-copy"><small>ARTICLE · WEB</small><strong>Construire une habitude d’apprentissage durable</strong><p><Icon name="file-text" size={13}/> La méthode en trois étapes.</p><div><b>APPRENTISSAGE</b></div></div>
-                  <Icon name="bookmark" size={18}/>
-                </article>
-                <article className="marketing-resource compact">
-                  <span className="marketing-resource-icon thread"><Icon name="network" size={19}/></span>
-                  <div className="marketing-resource-copy"><small>REDDIT · DISCUSSION</small><strong>Les outils que les développeurs gardent vraiment</strong></div>
-                  <Icon name="bookmark" size={18}/>
-                </article>
-                <div className="marketing-window-footer"><span><i/> Tes liens restent à toi</span><span>Notes · Tags · Collections</span></div>
-              </div>
+          <div className="marketing-product-stage" aria-label="Exemple illustratif d’une ressource conservée dans ThreadLens">
+            <div className="marketing-memory-index">
+              <span>THREADLENS / MÉMOIRE PERSONNELLE</span>
+              <span>EXEMPLE · 001</span>
             </div>
-            <div className="marketing-float-card"><span><Icon name="check" size={15}/></span><div><strong>Contexte conservé</strong><small>Pas seulement le lien.</small></div></div>
+            <article className="marketing-memory-card">
+              <div className="marketing-memory-card-top">
+                <span className="marketing-memory-source"><Icon name="globe" size={16}/> YOUTUBE / DESIGN</span>
+                <span className="marketing-memory-saved"><Icon name="check" size={14}/> ENREGISTRÉ</span>
+              </div>
+              <h2>Comprendre les bases d’un bon système de design</h2>
+              <p className="marketing-memory-note"><Icon name="file-text" size={15}/> À reprendre pour mon prochain projet.</p>
+              <div className="marketing-memory-tags"><span>DESIGN</span><span>À REVOIR</span></div>
+              <div className="marketing-memory-divider"/>
+              <div className="marketing-memory-card-footer">
+                <span>LE LIEN, AVEC SON CONTEXTE</span>
+                <Icon name="arrow-right" size={16}/>
+              </div>
+            </article>
+            <div className="marketing-memory-footer">
+              <span><Icon name="bookmark" size={17}/> LIEN</span>
+              <span><Icon name="file-text" size={17}/> NOTE</span>
+              <span><Icon name="search" size={17}/> RETROUVABLE</span>
+            </div>
           </div>
         </section>
 
