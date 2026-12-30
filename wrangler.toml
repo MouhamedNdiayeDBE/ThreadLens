@@ -3,6 +3,7 @@ main = "worker/index.js"
 compatibility_date = "2026-12-18"
 compatibility_flags = ["nodejs_compat"]
 workers_dev = false
+preview_urls = false
 
 routes = [
   { pattern = "threadlens.scholasync.com", custom_domain = true }
@@ -36,22 +37,27 @@ migrations_dir = "migrations"
 [observability]
 enabled = true
 head_sampling_rate = 1
+redact_query_string = true
 
 [observability.logs]
 enabled = true
-head_sampling_rate = 1
+head_sampling_rate = 0.25
 persist = true
 invocation_logs = true
 
 [observability.traces]
 enabled = true
-head_sampling_rate = 0.1
+head_sampling_rate = 0.05
 persist = true
+
+[observability.issues]
+enabled = true
 
 
 [env.staging]
 name = "threadlens-staging"
 workers_dev = true
+preview_urls = false
 routes = []
 
 [env.staging.vars]
@@ -78,3 +84,23 @@ binding = "DB"
 database_name = "threadlens-staging"
 database_id = "0e22bfb3-46ed-450a-9bf3-e5bf96747cf3"
 migrations_dir = "migrations"
+
+
+[env.staging.observability]
+enabled = true
+head_sampling_rate = 1
+redact_query_string = true
+
+[env.staging.observability.logs]
+enabled = true
+head_sampling_rate = 0.25
+persist = true
+invocation_logs = true
+
+[env.staging.observability.traces]
+enabled = true
+head_sampling_rate = 0.05
+persist = true
+
+[env.staging.observability.issues]
+enabled = true

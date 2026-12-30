@@ -71,3 +71,17 @@ Ne jamais mettre une clé SasPay dans GitHub, dans le dépôt ou dans le bundle 
 ## Limites commerciales et sécurité
 
 Un paiement confirmé ouvre 30 jours d'accès ; le renouvellement est manuel, sans débit récurrent. Le webhook SasPay signé n'est pas encore branché. Avant la commercialisation, compléter les mentions légales de l'éditeur, valider le compte marchand et publier la procédure de remboursement.
+
+
+## Durcissement du Worker et budget d'observabilité — 30 décembre 2026
+
+Le Worker de production `threadlens` conserve uniquement son Custom Domain `threadlens.scholasync.com` :
+- `workers_dev = false` et `preview_urls = false` ferment les URL secondaires Worker et Version/Preview.
+- Workers Logs sont activés avec un échantillonnage à 25 %.
+- Workers Traces sont activés avec un échantillonnage à 5 %.
+- `redact_query_string = true` évite d'ingérer les paramètres d'URL dans les données d'observabilité.
+- Workers Issues restent activés.
+
+Le Worker `threadlens-staging` conserve son URL persistante `threadlens-staging.mn4043607.workers.dev` pour les tests, mais ses Version/Preview URLs restent désactivées. Il utilise sa propre base D1 staging et la même politique d'échantillonnage/redaction. Un push sur `main` continue de publier uniquement staging ; la publication de production reste un workflow manuel avec confirmation `DEPLOY_THREADLENS_PRODUCTION`.
+
+Les valeurs d'échantillonnage limitent le volume, mais elles ne garantissent pas la capture de chaque erreur rare. Les événements de paiement et preuves financières ne doivent pas dépendre de Workers Logs/Traces. Le compte Cloudflare partagé est sur Free avec un plafond d'ingestion Observability quotidien de 500 MB ; vérifier la consommation du compte avant d'augmenter les taux.
