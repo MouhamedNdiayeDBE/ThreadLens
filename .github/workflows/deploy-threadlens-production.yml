@@ -32,6 +32,11 @@ jobs:
   deploy-production:
     name: Migrer D1 et déployer ThreadLens production
     if: ${{ inputs.confirm_production == 'DEPLOY_THREADLENS_PRODUCTION' }}
+    # Expose aussi les secrets enregistrés dans Settings > Environments > Production.
+    # Les secrets Actions au niveau du dépôt restent accessibles au job.
+    environment:
+      name: Production
+      url: https://threadlens.scholasync.com
     runs-on: ubuntu-latest
     timeout-minutes: 35
     env:
@@ -73,8 +78,10 @@ jobs:
             exit 1
           fi
           if [[ -z "${CLOUDFLARE_D1_PROD_API_TOKEN:-}" ]]; then
-            echo "::error title=Secret GitHub manquant::Crée un jeton Cloudflare distinct avec Account D1 Edit, puis ajoute-le comme secret GitHub CLOUDFLARE_D1_PROD_API_TOKEN dans Settings > Secrets and variables > Actions. Ne réutilise pas le jeton Worker." >&2
-            echo "Attention : Account D1 Edit est au niveau du compte et couvre les bases D1 de ce compte, pas uniquement threadlens-prod." >&2
+            echo "::error title=Secret GitHub inaccessible::CLOUDFLARE_D1_PROD_API_TOKEN est vide pour le job Production. Ajoute-le dans Settings > Environments > Production > Environment secrets, ou dans Settings > Secrets and variables > Actions > Repository secrets. Vérifie le nom exact et le dépôt ThreadLens." >&2
+            echo "Le job référence maintenant explicitement l'environnement GitHub Production ; ses secrets sont donc disponibles pendant cette étape." >&2
+            echo "Ne réutilise pas le jeton Worker : le jeton D1 distinct exige Account D1 Edit." >&2
+            echo "Attention : Account D1 Edit couvre les bases D1 du compte, pas uniquement threadlens-prod." >&2
             echo "Aucune migration ni aucun déploiement production n'a été effectué." >&2
             exit 1
           fi

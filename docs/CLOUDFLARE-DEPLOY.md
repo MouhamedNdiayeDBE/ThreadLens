@@ -109,3 +109,26 @@ La lecture de `sqlite_master` a montré les tables `workspaces`, `library_record
 ### Ajustement du workflow
 
 La pré-vérification des secrets est déplacée après l'installation, les tests et le build PWA, juste avant la première commande de migration. Ainsi, une absence de secret ne masque plus l'état des tests et de la compilation. La barrière reste bloquante avant toute écriture ou publication de production.
+
+## Correction du secret dans l'environnement GitHub — 30 décembre 2026
+
+Le run [52808351202](https://github.com/MouhamedNdiayeDBE/ThreadLens/actions/runs/52808351202), job `163463450739`, a exécuté avec succès les tests serveur/Worker, les tests UI, TypeScript et le build PWA. Il s'est arrêté juste avant la première écriture : le log montre `CLOUDFLARE_API_TOKEN: ***` et `CLOUDFLARE_D1_PROD_API_TOKEN:` vide. Les migrations, le déploiement Worker et les smoke tests ont été ignorés. Il n'y a donc pas eu de migration ni de déploiement par ce run.
+
+### Pourquoi le secret peut rester vide
+
+GitHub expose les secrets d'un **environnement** uniquement aux jobs qui déclarent cet environnement. Le job de production ne déclarait pas `environment: Production`. Si le jeton D1 a été enregistré dans **Settings → Environments → Production → Environment secrets**, l'expression `${{ secrets.CLOUDFLARE_D1_PROD_API_TOKEN }}` était donc vide dans ce job.
+
+Le workflow est maintenant lié explicitement à l'environnement `Production`. Les secrets d'environnement deviennent accessibles ; les secrets Actions enregistrés au niveau du dépôt restent également utilisables.
+
+### Configuration attendue
+
+Dans `MouhamedNdiayeDBE/ThreadLens` → **Settings → Environments → Production → Environment secrets**, ajouter (ou vérifier) :
+
+- `CLOUDFLARE_API_TOKEN` : jeton distinct utilisé pour publier le Worker.
+- `CLOUDFLARE_D1_PROD_API_TOKEN` : jeton distinct avec `Account D1 Edit`.
+
+Ces secrets peuvent aussi être stockés au niveau du dépôt dans **Settings → Secrets and variables → Actions → Repository secrets**, à condition qu'aucun secret d'environnement homonyme ne le remplace par une valeur vide.
+
+Configurer l'environnement `Production` avec les branches de déploiement autorisées (`main`) et, lorsque possible, un approbateur requis. Le workflow reste manuel et exige toujours `DEPLOY_THREADLENS_PRODUCTION`.
+
+**Important :** lier l'environnement rend ses secrets visibles au job, mais ne crée pas le jeton Cloudflare. Si `CLOUDFLARE_D1_PROD_API_TOKEN` n'existe pas encore ou a été créé avec de mauvaises permissions, le contrôle restera bloquant. Ne pas contourner ce garde-fou en réutilisant le jeton Worker.
