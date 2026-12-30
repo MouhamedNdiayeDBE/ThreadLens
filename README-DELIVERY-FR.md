@@ -28,11 +28,11 @@ Correctif prévu dans le workflow :
 
 ## Conditions de Go-Live
 
-1. Comprendre la portée : Cloudflare ne propose pas de D1 Edit par base individuelle. Le secret `CLOUDFLARE_D1_PROD_API_TOKEN` doit utiliser `Account D1 Edit`, donc couvre `threadlens-prod` et `threadlens-staging` dans le compte actuel ; le workflow est limité fonctionnellement à la migration `threadlens-prod`.
-2. Vérifier `CLOUDFLARE_API_TOKEN` pour le déploiement Worker/routes.
-3. Compléter les mentions légales de l'éditeur et la procédure de remboursement.
-4. Configurer le secret Worker SasPay sandbox, effectuer un vrai checkout sandbox et rapprocher la transaction.
-5. Faire relire les conditions et la politique de confidentialité avant activation commerciale.
-6. Pour le déploiement production, lancer le workflow manuel en saisissant exactement `DEPLOY_THREADLENS_PRODUCTION`.
+1. Le jeton Cloudflare déjà utilisé par EcoleOS doit avoir les droits Workers nécessaires et `Account D1 Edit`. Il est réutilisé par le workflow EcoleOS ; aucun `CLOUDFLARE_D1_PROD_API_TOKEN` n'est demandé dans ThreadLens.
+2. Le déploiement production est centralisé dans EcoleOS : **Actions → ThreadLens — production via EcoleOS**, branche `main`, confirmation exacte `DEPLOY_THREADLENS_PRODUCTION`.
+3. Le workflow exécute les tests, TypeScript et le build avant la première écriture, puis cible explicitement `threadlens-prod`, publie `threadlens` et vérifie les endpoints publics.
+4. La permission `Account D1 Edit` couvre toutes les bases D1 du compte Cloudflare partagé, dont `threadlens-prod` et `threadlens-staging`. La commande est ciblée sur la production, mais le jeton lui-même n'est pas limité à cette base.
+5. Compléter les mentions légales de l'éditeur et la procédure de remboursement.
+6. Configurer la clé Worker SasPay live uniquement après validation du compte marchand et autorisation explicite.
 
-Aucun paiement live ni déploiement production n'est lancé automatiquement par un push.
+Le workflow de push ThreadLens reste staging-only : il ne migre jamais D1 production et ne publie jamais `threadlens.scholasync.com`. Aucun paiement live ni déploiement production ne se déclenche automatiquement.

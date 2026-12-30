@@ -71,7 +71,13 @@ Le fichier variable Inter n'était pas présent dans l'archive fournie ; quatre 
 
 ## Déploiement Cloudflare
 
-Voir `docs/CLOUDFLARE-DEPLOY.md`. Le workflow `.github/workflows/deploy-threadlens.yml` publie le Worker et ses assets, vérifie le domaine en HTTPS, puis construit l’APK Debug. Il faut créer le secret GitHub `CLOUDFLARE_API_TOKEN` avec les droits Cloudflare documentés. Les anciens fichiers Caddy/systemd de l’archive VPS ont été retirés du dépôt : ils ne sont pas utilisés par la production Cloudflare.
+Le workflow `.github/workflows/deploy-threadlens.yml` reste dédié au **staging** : tests, Worker staging, smoke tests, parcours mobile et APK staging.
+
+La **production** est centralisée dans le dépôt [EcoleOS](https://github.com/MouhamedNdiayeDBE/EcoleOS), workflow `.github/workflows/threadlens-production.yml`. Il réutilise les secrets Cloudflare déjà configurés dans l'environnement `production` d'EcoleOS. Aucun jeton Worker ou D1 supplémentaire n'est requis dans le dépôt ThreadLens pour publier `https://threadlens.scholasync.com`.
+
+Le lancement reste manuel depuis EcoleOS → Actions → **ThreadLens — production via EcoleOS**, sur `main`, avec la confirmation exacte `DEPLOY_THREADLENS_PRODUCTION`. Le workflow teste et construit ThreadLens, applique les migrations ciblées sur `threadlens-prod`, publie le Worker, vérifie les pages/API et compile l'APK associé au commit publié.
+
+Le jeton Cloudflare partagé doit avoir les droits Workers nécessaires et `Account D1 Edit`. Cette permission D1 couvre les bases de tout le compte Cloudflare (actuellement production et staging), même si la commande centrale ne migre que `threadlens-prod`. Voir `docs/CLOUDFLARE-DEPLOY.md` pour les détails et les garde-fous.
 
 ## Paiement SasPay
 
