@@ -82,6 +82,7 @@ Secrets Worker à configurer séparément : SASPAY_API_KEY sandbox sur staging e
 ## Fichiers de livraison
 
 - `README-DELIVERY-FR.md` : état global et limites constatées.
+- `docs/ACQUISITION-STRATEGY-FR.md` : positionnement, vidéos organiques, aha moment et mesure du funnel avant les ads.
 - `docs/GOOGLE-PLAY-FR.md` : textes et éléments de fiche Play.
 - `docs/DATA-SAFETY-DRAFT.md` : flux à reporter et à valider dans Data safety.
 - `docs/ANDROID-RELEASE-FR.md` : clés, signature et builds APK/AAB.

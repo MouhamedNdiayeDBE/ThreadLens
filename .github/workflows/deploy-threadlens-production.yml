@@ -44,20 +44,6 @@ jobs:
           node-version: '22'
           cache: npm
 
-      - name: Vérifier les deux jetons Cloudflare requis
-        shell: bash
-        env:
-          CLOUDFLARE_D1_PROD_API_TOKEN: ${{ secrets.CLOUDFLARE_D1_PROD_API_TOKEN }}
-        run: |
-          if [[ -z "${CLOUDFLARE_API_TOKEN:-}" ]]; then
-            echo "CLOUDFLARE_API_TOKEN manquant : déploiement Worker impossible." >&2
-            exit 1
-          fi
-          if [[ -z "${CLOUDFLARE_D1_PROD_API_TOKEN:-}" ]]; then
-            echo "CLOUDFLARE_D1_PROD_API_TOKEN manquant : aucun changement D1 production n'a été effectué." >&2
-            exit 1
-          fi
-
       - name: Vérifier le lockfile et installer les dépendances
         run: |
           npm install --package-lock-only --ignore-scripts --no-audit --no-fund
@@ -74,6 +60,24 @@ jobs:
         env:
           VITE_METADATA_API_BASE_URL: https://threadlens.scholasync.com
         run: npm run build
+
+      # Les tests et le build restent exécutables même si le secret D1 manque.
+      # Cette barrière est volontairement placée immédiatement avant la première écriture production.
+      - name: Vérifier les jetons Cloudflare avant toute écriture production
+        shell: bash
+        env:
+          CLOUDFLARE_D1_PROD_API_TOKEN: ${{ secrets.CLOUDFLARE_D1_PROD_API_TOKEN }}
+        run: |
+          if [[ -z "${CLOUDFLARE_API_TOKEN:-}" ]]; then
+            echo "::error title=Secret GitHub manquant::Ajoute CLOUDFLARE_API_TOKEN dans Settings > Secrets and variables > Actions. Ce jeton publie le Worker." >&2
+            exit 1
+          fi
+          if [[ -z "${CLOUDFLARE_D1_PROD_API_TOKEN:-}" ]]; then
+            echo "::error title=Secret GitHub manquant::Crée un jeton Cloudflare distinct avec Account D1 Edit, puis ajoute-le comme secret GitHub CLOUDFLARE_D1_PROD_API_TOKEN dans Settings > Secrets and variables > Actions. Ne réutilise pas le jeton Worker." >&2
+            echo "Attention : Account D1 Edit est au niveau du compte et couvre les bases D1 de ce compte, pas uniquement threadlens-prod." >&2
+            echo "Aucune migration ni aucun déploiement production n'a été effectué." >&2
+            exit 1
+          fi
 
       - name: Appliquer les migrations D1 production (jeton D1 au niveau du compte)
         env:
