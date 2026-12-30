@@ -129,6 +129,6 @@ Dans `MouhamedNdiayeDBE/ThreadLens` → **Settings → Environments → Producti
 
 Ces secrets peuvent aussi être stockés au niveau du dépôt dans **Settings → Secrets and variables → Actions → Repository secrets**, à condition qu'aucun secret d'environnement homonyme ne le remplace par une valeur vide.
 
-Configurer l'environnement `Production` avec les branches de déploiement autorisées (`main)) et, lorsque possible, un approbateur requis. Le workflow reste manuel et exige toujours `DEPLOY_THREADLENS_PRODUCTION`.
+Configurer l'environnement `Production` avec les branches de déploiement autorisées (`main`) et, lorsque possible, un approbateur requis. Le workflow reste manuel et exige toujours `DEPLOY_THREADLENS_PRODUCTION`.
 
 **Important :** lier l'environnement rend ses secrets visibles au job, mais ne crée pas le jeton Cloudflare. Si `CLOUDFLARE_D1_PROD_API_TOKEN` n'existe pas encore ou a été créé avec de mauvaises permissions, le contrôle restera bloquant. Ne pas contourner ce garde-fou en réutilisant le jeton Worker.
