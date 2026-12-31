@@ -13,8 +13,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: threadlens-ci-\${{ github.ref }}
-  cancel-in-progress: true
+  group: threadlens-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
 
 jobs:
   verify:
