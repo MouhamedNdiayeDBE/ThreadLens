@@ -11,6 +11,9 @@ function createWorkspaceDb() {
   const subscriptions = new Map();
   const entitlements = new Map();
   const payments = new Map();
+  const installations = new Map();
+  const workspaceInstallations = new Map();
+  const dailyActivity = new Map();
 
   function recordKey(workspaceId, type, id) {
     return workspaceId + ':' + type + ':' + id;
@@ -22,6 +25,42 @@ function createWorkspaceDb() {
         return statement(sql, values);
       },
       async first() {
+        if (sql.includes('COUNT(DISTINCT installation_hash) AS total FROM workspace_activity_daily')) {
+          return { total: new Set([...dailyActivity.values()].filter((row) => row.last_seen_at >= params[0]).map((row) => row.installation_hash)).size };
+        }
+        if (sql.includes('COUNT(DISTINCT wi.installation_hash) AS total FROM workspace_installations wi WHERE wi.workspace_id IN')) {
+          const paid = new Set([
+            ...[...entitlements.values()].filter((row) => row.status === 'ACTIVE' && Number(row.expires_at_ms) > params[0]).map((row) => row.workspace_id),
+            ...[...subscriptions.values()].filter((row) => ['ACTIVE', 'SUBSCRIPTION_STATE_ACTIVE'].includes(row.subscription_state) && Number(row.expires_at_ms) > params[1]).map((row) => row.workspace_id),
+          ]);
+          return { total: new Set([...workspaceInstallations.values()].filter((row) => paid.has(row.workspace_id)).map((row) => row.installation_hash)).size };
+        }
+        if (sql.includes('COUNT(DISTINCT workspace_id) AS total FROM (SELECT workspace_id FROM workspace_entitlements')) {
+          const paid = new Set([
+            ...[...entitlements.values()].filter((row) => row.status === 'ACTIVE' && Number(row.expires_at_ms) > params[0]).map((row) => row.workspace_id),
+            ...[...subscriptions.values()].filter((row) => ['ACTIVE', 'SUBSCRIPTION_STATE_ACTIVE'].includes(row.subscription_state) && Number(row.expires_at_ms) > params[1]).map((row) => row.workspace_id),
+          ]);
+          return { total: paid.size };
+        }
+        if (sql.includes('COUNT(DISTINCT wi.installation_hash) AS total FROM workspace_installations wi INNER JOIN workspaces')) {
+          const activeSpaces = new Set([...workspaces.values()].filter((row) => row.onboarding_completed_at && row.first_item_saved_at).map((row) => row.id));
+          return { total: new Set([...workspaceInstallations.values()].filter((row) => activeSpaces.has(row.workspace_id)).map((row) => row.installation_hash)).size };
+        }
+        if (sql.includes('COUNT(*) AS total FROM workspaces WHERE onboarding_completed_at IS NOT NULL AND first_item_saved_at IS NOT NULL')) {
+          return { total: [...workspaces.values()].filter((row) => row.onboarding_completed_at && row.first_item_saved_at).length };
+        }
+        if (sql.includes('COUNT(*) AS total FROM workspaces WHERE onboarding_completed_at IS NOT NULL')) {
+          return { total: [...workspaces.values()].filter((row) => row.onboarding_completed_at).length };
+        }
+        if (sql.includes('COUNT(*) AS total FROM workspaces w WHERE NOT EXISTS')) {
+          return { total: [...workspaces.values()].filter((row) => ![...workspaceInstallations.values()].some((link) => link.workspace_id === row.id)).length };
+        }
+        if (sql.includes('COUNT(*) AS total FROM analytics_installations')) {
+          return { total: installations.size };
+        }
+        if (sql.includes('COUNT(*) AS total FROM workspaces')) {
+          return { total: workspaces.size };
+        }
         if (sql.includes('FROM workspaces WHERE token_hash = ?')) {
           return [...workspaces.values()].find((row) => row.token_hash === params[0]) ?? null;
         }
@@ -47,9 +86,42 @@ function createWorkspaceDb() {
         return { results: [] };
       },
       async run() {
+        if (sql.startsWith('INSERT INTO analytics_installations')) {
+          const [installation_hash, first_seen_at, last_seen_at] = params;
+          const existing = installations.get(installation_hash);
+          installations.set(installation_hash, { installation_hash, first_seen_at: existing?.first_seen_at ?? first_seen_at, last_seen_at });
+          return { success: true };
+        }
+        if (sql.startsWith('INSERT INTO workspace_installations')) {
+          const [workspace_id, installation_hash, first_seen_at, last_seen_at] = params;
+          const key = workspace_id + ':' + installation_hash;
+          const existing = workspaceInstallations.get(key);
+          workspaceInstallations.set(key, { workspace_id, installation_hash, first_seen_at: existing?.first_seen_at ?? first_seen_at, last_seen_at });
+          return { success: true };
+        }
+        if (sql.startsWith('INSERT INTO workspace_activity_daily')) {
+          const [workspace_id, installation_hash, activity_date, first_seen_at, last_seen_at] = params;
+          const key = workspace_id + ':' + installation_hash + ':' + activity_date;
+          const existing = dailyActivity.get(key);
+          dailyActivity.set(key, { workspace_id, installation_hash, activity_date, first_seen_at: existing?.first_seen_at ?? first_seen_at, last_seen_at });
+          return { success: true };
+        }
+        if (sql.startsWith('DELETE FROM analytics_installations WHERE installation_hash = ?')) {
+          const hash = params[0];
+          installations.delete(hash);
+          for (const [key, row] of workspaceInstallations) if (row.installation_hash === hash) workspaceInstallations.delete(key);
+          for (const [key, row] of dailyActivity) if (row.installation_hash === hash) dailyActivity.delete(key);
+          return { success: true };
+        }
+        if (sql.startsWith('UPDATE workspaces SET first_item_saved_at = ?')) {
+          const [first_item_saved_at, workspaceId] = params;
+          const row = workspaces.get(workspaceId);
+          if (row && row.first_item_saved_at == null) row.first_item_saved_at = first_item_saved_at;
+          return { success: true };
+        }
         if (sql.startsWith('INSERT INTO workspaces')) {
           const [id, token_hash, created_at, updated_at] = params;
-          workspaces.set(id, { id, token_hash, created_at, updated_at, onboarding_completed_at: null, onboarding_focus: null, paywall_dismissed_until: null, plus_interest_at: null, library_migrated_at: null });
+          workspaces.set(id, { id, token_hash, created_at, updated_at, onboarding_completed_at: null, onboarding_focus: null, paywall_dismissed_until: null, plus_interest_at: null, library_migrated_at: null, first_item_saved_at: null });
           return { success: true };
         }
         if (sql.startsWith('UPDATE workspaces SET ')) {
@@ -89,6 +161,8 @@ function createWorkspaceDb() {
         }
         if (sql.startsWith('DELETE FROM workspaces WHERE id = ?')) {
           workspaces.delete(params[0]);
+          for (const [key, row] of workspaceInstallations) if (row.workspace_id === params[0]) workspaceInstallations.delete(key);
+          for (const [key, row] of dailyActivity) if (row.workspace_id === params[0]) dailyActivity.delete(key);
           subscriptions.delete(params[0]);
           return { success: true };
         }
@@ -104,7 +178,7 @@ function createWorkspaceDb() {
       for (const current of statements) results.push(await current.run());
       return results;
     },
-    inspect: { workspaces, records, subscriptions, entitlements, payments },
+    inspect: { workspaces, records, subscriptions, entitlements, payments, installations, workspaceInstallations, dailyActivity },
   };
 }
 
@@ -544,4 +618,103 @@ test('returns free billing by default and rejects Play verification without serv
     headers: { origin, authorization: authHeaders.authorization },
   }), env);
   assert.equal((await stillFree.json()).billing.plan, 'free');
+});
+
+
+test('tracks opt-in anonymous installations, activation, active use and verified paid workspaces', async () => {
+  const env = createEnv();
+  env.DB = createWorkspaceDb();
+  env.THREADLENS_ANALYTICS_ADMIN_TOKEN = 'a'.repeat(64);
+  const origin = 'https://threadlens.scholasync.com';
+  const installationId = '72b6ca8d-8b1e-4e81-9a0a-8d1b56e95a77';
+  const commonHeaders = {
+    origin,
+    'content-type': 'application/json',
+    'x-threadlens-installation-id': installationId,
+  };
+
+  const createdResponse = await fetchHandler(new Request(origin + '/api/workspace/create', {
+    method: 'POST', headers: commonHeaders, body: '{}',
+  }), env);
+  assert.equal(createdResponse.status, 201);
+  const created = await createdResponse.json();
+  const workspaceId = created.credentials.id;
+  const authHeaders = { ...commonHeaders, authorization: 'Bearer ' + created.credentials.token };
+
+  assert.equal(env.DB.inspect.installations.size, 1);
+  const storedHash = [...env.DB.inspect.installations.keys()][0];
+  assert.equal(storedHash.length, 64);
+  assert.notEqual(storedHash, installationId);
+
+  const onboarding = await fetchHandler(new Request(origin + '/api/workspace', {
+    method: 'PATCH',
+    headers: authHeaders,
+    body: JSON.stringify({ onboardingFocus: 'personnel', onboardingCompleted: true }),
+  }), env);
+  assert.equal(onboarding.status, 200);
+
+  const save = await fetchHandler(new Request(origin + '/api/library/sync', {
+    method: 'POST',
+    headers: authHeaders,
+    body: JSON.stringify({
+      upsert: [{ type: 'item', id: 'first-link', data: { id: 'first-link', title: 'Private title must not be captured' } }],
+      remove: [],
+    }),
+  }), env);
+  assert.equal(save.status, 200);
+  assert.ok(env.DB.inspect.workspaces.get(workspaceId).first_item_saved_at);
+
+  env.DB.inspect.entitlements.set(workspaceId, {
+    workspace_id: workspaceId,
+    status: 'ACTIVE',
+    plan: 'plus',
+    expires_at_ms: Date.now() + 30 * 24 * 60 * 60 * 1000,
+  });
+
+  const unauthorized = await fetchHandler(new Request(origin + '/api/admin/metrics', {
+    headers: { origin, authorization: 'Bearer wrong-token' },
+  }), env);
+  assert.equal(unauthorized.status, 401);
+
+  const response = await fetchHandler(new Request(origin + '/api/admin/metrics', {
+    headers: { origin, authorization: 'Bearer ' + env.THREADLENS_ANALYTICS_ADMIN_TOKEN },
+  }), env);
+  assert.equal(response.status, 200);
+  const metrics = await response.json();
+  assert.equal(metrics.workspaces.gross, 1);
+  assert.equal(metrics.workspaces.onboarded, 1);
+  assert.equal(metrics.workspaces.activated, 1);
+  assert.equal(metrics.identities.trackedInstallations, 1);
+  assert.equal(metrics.identities.activatedInstallations, 1);
+  assert.equal(metrics.activeUsers.last24Hours, 1);
+  assert.equal(metrics.paying.activeWorkspaces, 1);
+  assert.equal(metrics.identities.verifiedPeople, null);
+  assert.match(metrics.definitions.verifiedPeople, /passkey/);
+
+  const forgotten = await fetchHandler(new Request(origin + '/api/analytics/consent', {
+    method: 'DELETE',
+    headers: authHeaders,
+  }), env);
+  assert.equal(forgotten.status, 200);
+  assert.equal(env.DB.inspect.installations.size, 0);
+  assert.equal(env.DB.inspect.workspaceInstallations.size, 0);
+  assert.equal(env.DB.inspect.dailyActivity.size, 0);
+  assert.equal(env.DB.inspect.workspaces.has(workspaceId), true);
+  assert.equal(env.DB.inspect.records.size, 1);
+});
+
+test('does not collect analytics until an installation identifier is sent and hides the metrics endpoint without its secret', async () => {
+  const env = createEnv();
+  env.DB = createWorkspaceDb();
+  const origin = 'https://threadlens.scholasync.com';
+  const created = await fetchHandler(new Request(origin + '/api/workspace/create', {
+    method: 'POST',
+    headers: { origin, 'content-type': 'application/json' },
+    body: '{}',
+  }), env);
+  assert.equal(created.status, 201);
+  assert.equal(env.DB.inspect.installations.size, 0);
+
+  const hidden = await fetchHandler(new Request(origin + '/api/admin/metrics'), env);
+  assert.equal(hidden.status, 404);
 });
