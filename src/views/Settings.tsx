@@ -10,7 +10,7 @@ const CONFIRM_WORD = 'SUPPRIMER';
 
 export function Settings() {
   const lib = useLibrary();
-  const { settings, updateSettings, items, collections, history, clearHistory, exportData, importBackup, deleteAllData, analyticsConsent, setAnalyticsConsent } = lib;
+  const { settings, updateSettings, items, collections, history, clearHistory, exportData, importBackup, deleteAllData, analyticsConsent, analyticsRemovalPending, setAnalyticsConsent } = lib;
   const fileRef = useRef<HTMLInputElement>(null);
   const [importMsg, setImportMsg] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
   const [confirming, setConfirming] = useState(false);
@@ -131,6 +131,11 @@ export function Settings() {
           <p className="muted small">
             Désactivé par défaut. Si tu l’actives, ThreadLens utilise un identifiant aléatoire propre à cette installation ; seul son hash est conservé sur le serveur pour compter les installations activées et actives. Aucun lien, titre, note, e-mail, numéro ou adresse IP n’est ajouté à ces statistiques. Une installation n’est pas une personne vérifiée.
           </p>
+          {analyticsRemovalPending && (
+            <p className="muted small" role="status">
+              Statistiques désactivées sur cet appareil. La suppression des anciennes données sera réessayée dès le retour de la connexion.
+            </p>
+          )}
           {analyticsError && <p className="error small" role="alert">{analyticsError}</p>}
         </div>
         <label className="checkbox">
