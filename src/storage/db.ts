@@ -304,3 +304,44 @@ export function replaceAll(data: StoredLibrary): Promise<void> {
   });
 }
 
+
+/** Identifiant aléatoire de cette installation, créé uniquement après consentement. */
+export async function getOrCreateInstallationId(): Promise<string> {
+  const existing = await transaction([META], 'readonly', (tx) =>
+    wrap(tx.objectStore(META).get('analyticsInstallationId') as IDBRequest<string | undefined>),
+  );
+  if (typeof existing === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(existing)) {
+    return existing;
+  }
+  const id = crypto.randomUUID();
+  await transaction([META], 'readwrite', (tx) => {
+    tx.objectStore(META).put(id, 'analyticsInstallationId');
+  });
+  return id;
+}
+
+export async function getInstallationId(): Promise<string | null> {
+  const value = await transaction([META], 'readonly', (tx) =>
+    wrap(tx.objectStore(META).get('analyticsInstallationId') as IDBRequest<string | undefined>),
+  );
+  return typeof value === 'string' ? value : null;
+}
+
+export function clearInstallationId(): Promise<void> {
+  return transaction([META], 'readwrite', (tx) => {
+    tx.objectStore(META).delete('analyticsInstallationId');
+  });
+}
+
+export async function getAnalyticsConsent(): Promise<boolean> {
+  const value = await transaction([META], 'readonly', (tx) =>
+    wrap(tx.objectStore(META).get('analyticsConsent') as IDBRequest<boolean | undefined>),
+  );
+  return value === true;
+}
+
+export function saveAnalyticsConsent(consent: boolean): Promise<void> {
+  return transaction([META], 'readwrite', (tx) => {
+    tx.objectStore(META).put(consent, 'analyticsConsent');
+  });
+}
