@@ -1,8 +1,8 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { Icon } from './Icon';
 import { useAuth } from './AuthProvider';
 
-type AuthMode = 'login' | 'signup' | 'reset';
+type AuthMode = 'login' | 'signup' | 'reset' | 'update';
 
 function friendlyError(message: string): string {
   if (/invalid login credentials/i.test(message)) return 'Adresse e-mail ou mot de passe incorrect.';
@@ -15,13 +15,17 @@ function friendlyError(message: string): string {
 
 export function AuthScreen() {
   const auth = useAuth();
-  const [mode, setMode] = useState<AuthMode>('signup');
+  const [mode, setMode] = useState<AuthMode>(auth.isRecoveringPassword ? 'update' : 'signup');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const [localError, setLocalError] = useState('');
+
+  useEffect(() => {
+    if (auth.isRecoveringPassword) setMode('update');
+  }, [auth.isRecoveringPassword]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -44,6 +48,9 @@ export function AuthScreen() {
           : 'Ton compte est prêt. Ta bibliothèque personnelle est en cours de préparation.');
       } else if (mode === 'login') {
         await auth.signIn(email, password);
+      } else if (mode === 'update') {
+        await auth.updatePassword(password);
+        setNotice('Mot de passe mis à jour. Ta bibliothèque est prête.');
       } else {
         await auth.sendPasswordReset(email);
         setNotice('Si un compte correspond à cette adresse, un lien de réinitialisation vient d’être envoyé.');
@@ -64,7 +71,7 @@ export function AuthScreen() {
             <span>Thread<span>Lens</span></span>
           </a>
           <p className="auth-eyebrow"><i /> TA MÉMOIRE DU WEB</p>
-          <h1 id="auth-title">{mode === 'login' ? 'Retrouve ton fil.' : mode === 'reset' ? 'On retrouve l’accès.' : 'Tes trouvailles ont leur place.'}</h1>
+          <h1 id="auth-title">{mode === 'login' ? 'Retrouve ton fil.' : mode === 'reset' || mode === 'update' ? 'On retrouve l’accès.' : 'Tes trouvailles ont leur place.'}</h1>
           <p className="auth-story-lead">Tes liens, tes notes et tes collections restent attachés à ton compte. Reprends ta bibliothèque sur tes appareils.</p>
           <div className="auth-object-stage" aria-hidden="true">
             <div className="auth-object-shadow" />
@@ -82,12 +89,12 @@ export function AuthScreen() {
 
         <div className="auth-panel">
           <div className="auth-panel-top">
-            <span className="auth-panel-step">{mode === 'signup' ? 'CRÉER UN COMPTE' : mode === 'login' ? 'BON RETOUR' : 'RÉCUPÉRATION'}</span>
+            <span className="auth-panel-step">{mode === 'signup' ? 'CRÉER UN COMPTE' : mode === 'login' ? 'BON RETOUR' : mode === 'update' ? 'NOUVEAU MOT DE PASSE' : 'RÉCUPÉRATION'}</span>
             <span className="auth-panel-secure"><Icon name="shield-check" size={14}/> CONNEXION SÉCURISÉE</span>
           </div>
           <div className="auth-heading">
-            <h2>{mode === 'login' ? 'Content de te revoir.' : mode === 'reset' ? 'Réinitialiser le mot de passe' : 'Commence ta bibliothèque.'}</h2>
-            <p>{mode === 'reset' ? 'Nous t’enverrons un lien à usage unique.' : mode === 'login' ? 'Connecte-toi pour retrouver ton espace.' : 'Crée ton espace en moins d’une minute.'}</p>
+            <h2>{mode === 'login' ? 'Content de te revoir.' : mode === 'reset' ? 'Réinitialiser le mot de passe' : mode === 'update' ? 'Choisis un nouveau mot de passe.' : 'Commence ta bibliothèque.'}</h2>
+            <p>{mode === 'reset' ? 'Nous t’enverrons un lien à usage unique.' : mode === 'update' ? 'Choisis un mot de passe que tu n’utilises pas ailleurs.' : mode === 'login' ? 'Connecte-toi pour retrouver ton espace.' : 'Crée ton espace en moins d’une minute.'}</p>
           </div>
 
           <form className="auth-form" onSubmit={(event) => void submit(event)} noValidate>
@@ -95,7 +102,7 @@ export function AuthScreen() {
             <div className="auth-input-wrap"><Icon name="mail" size={17}/><input id="auth-email" type="email" autoComplete="email" inputMode="email" placeholder="toi@exemple.com" value={email} onChange={(event) => setEmail(event.target.value)} required /></div>
             {mode !== 'reset' && <>
               <div className="auth-password-label"><label htmlFor="auth-password">Mot de passe</label>{mode === 'login' && <button type="button" className="auth-text-button" onClick={() => { setMode('reset'); setLocalError(''); setNotice(''); }}>Oublié ?</button>}</div>
-              <div className="auth-input-wrap"><Icon name="key-round" size={17}/><input id="auth-password" type={showPassword ? 'text' : 'password'} autoComplete={mode === 'signup' ? 'new-password' : 'current-password'} placeholder="8 caractères minimum" value={password} onChange={(event) => setPassword(event.target.value)} minLength={8} required /><button type="button" className="auth-reveal" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? 'Masquer le mot de passe' : 'Afficher le mot de passe'}><Icon name={showPassword ? 'eye-off' : 'eye'} size={16}/></button></div>
+              <div className="auth-input-wrap"><Icon name="key-round" size={17}/><input id="auth-password" type={showPassword ? 'text' : 'password'} autoComplete={mode === 'login' ? 'current-password' : 'new-password'} placeholder="8 caractères minimum" value={password} onChange={(event) => setPassword(event.target.value)} minLength={8} required /><button type="button" className="auth-reveal" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? 'Masquer le mot de passe' : 'Afficher le mot de passe'}><Icon name={showPassword ? 'eye-off' : 'eye'} size={16}/></button></div>
             </>}
             {localError && <p className="auth-message error" role="alert">{localError}</p>}
             {notice && <p className="auth-message success" role="status">{notice}</p>}
@@ -107,7 +114,8 @@ export function AuthScreen() {
           </form>
 
           <div className="auth-switch">
-            {mode === 'signup' ? <>Déjà un compte ? <button type="button" onClick={() => { setMode('login'); setNotice(''); setLocalError(''); }}>Se connecter</button></>
+            {mode === 'update' ? <>Le mot de passe est prêt ? <button type="button" onClick={() => { void auth.signOut(); setMode('login'); setNotice(''); setLocalError(''); }}>Revenir à la connexion</button></>
+              : mode === 'signup' ? <>Déjà un compte ? <button type="button" onClick={() => { setMode('login'); setNotice(''); setLocalError(''); }}>Se connecter</button></>
               : mode === 'login' ? <>Pas encore de compte ? <button type="button" onClick={() => { setMode('signup'); setNotice(''); setLocalError(''); }}>Créer un compte</button></>
               : <>Tu as retrouvé ton mot de passe ? <button type="button" onClick={() => { setMode('login'); setNotice(''); setLocalError(''); }}>Retour à la connexion</button></>}
           </div>
