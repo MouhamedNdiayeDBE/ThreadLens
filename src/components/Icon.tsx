@@ -161,6 +161,63 @@ const PATHS = {
   'chevron-right': <path d="m9 18 6-6-6-6" />,
   x: <path d="m18 6-12 12M6 6l12 12" />,
 
+
+  'graduation-cap': (
+    <>
+      <path d="m2 9 10-5 10 5-10 5z" />
+      <path d="M6 11v5c3.5 2.7 8.5 2.7 12 0v-5M22 9v6" />
+    </>
+  ),
+  briefcase: (
+    <>
+      <rect x="3" y="7" width="18" height="14" rx="2" />
+      <path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 12h18M10 12v2h4v-2" />
+    </>
+  ),
+  pin: (
+    <>
+      <path d="M12 22s7-7.2 7-13a7 7 0 1 0-14 0c0 5.8 7 13 7 13z" />
+      <circle cx="12" cy="9" r="2.2" />
+    </>
+  ),
+  'rotate-3d': (
+    <>
+      <path d="M12 3 20 7.5v9L12 21l-8-4.5v-9z" />
+      <path d="m4.5 7.8 7.5 4.4 7.5-4.4M12 12.2V21M3 4v4h4M3.5 8A9 9 0 0 1 19 5" />
+    </>
+  ),
+  play: <path d="m8 5 12 7-12 7z" />,
+  mail: (
+    <>
+      <rect x="3" y="5" width="18" height="14" rx="2" />
+      <path d="m3 7 9 6 9-6" />
+    </>
+  ),
+  'key-round': (
+    <>
+      <circle cx="8" cy="15" r="5" />
+      <path d="m11.5 11.5 8-8 2 2-2 2 2 2-2 2-2-2-2 2" />
+    </>
+  ),
+  'shield-check': (
+    <>
+      <path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11z" />
+      <path d="m8.5 12 2.3 2.3 4.8-5" />
+    </>
+  ),
+  'check-circle': (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="m8 12 2.5 2.5L16 9" />
+    </>
+  ),
+  'user-round': (
+    <>
+      <circle cx="12" cy="8" r="4" />
+      <path d="M4 21a8 8 0 0 1 16 0" />
+    </>
+  ),
+
 } satisfies Record<string, ReactNode>;
 
 export type IconName = keyof typeof PATHS;
