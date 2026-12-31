@@ -321,15 +321,48 @@ async function getWorkspaceByToken(env, token) {
   if (!env.DB || typeof token !== 'string' || !/^[a-f0-9]{64}$/i.test(token)) return null;
   const tokenHash = await sha256Hex(token.toLowerCase());
   return env.DB.prepare(
-    'SELECT id, created_at, onboarding_completed_at, onboarding_focus, paywall_dismissed_until, plus_interest_at, library_migrated_at FROM workspaces WHERE token_hash = ? LIMIT 1',
+    'SELECT id, created_at, onboarding_completed_at, onboarding_focus, paywall_dismissed_until, plus_interest_at, library_migrated_at, supabase_user_id FROM workspaces WHERE token_hash = ? LIMIT 1',
   ).bind(tokenHash).first();
+}
+
+async function verifySupabaseAccessToken(token, env) {
+  const supabaseUrl = String(env.SUPABASE_URL || '').trim().replace(/\\/+$/, '');
+  const publishableKey = String(env.SUPABASE_PUBLISHABLE_KEY || '').trim();
+  if (!supabaseUrl || !publishableKey || !/^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$/.test(token)) return null;
+
+  const response = await fetch(supabaseUrl + '/auth/v1/user', {
+    method: 'GET',
+    headers: {
+      apikey: publishableKey,
+      authorization: 'Bearer ' + token,
+      accept: 'application/json',
+    },
+    signal: AbortSignal.timeout(5000),
+  }).catch(() => null);
+  if (!response || !response.ok) return null;
+  const user = await response.json().catch(() => null);
+  if (!user || typeof user.id !== 'string' || !/^[0-9a-f-]{36}$/i.test(user.id)) return null;
+  return { id: user.id };
+}
+
+async function getWorkspaceBySupabaseUserId(env, userId) {
+  if (!env.DB || typeof userId !== 'string') return null;
+  return env.DB.prepare(
+    'SELECT id, created_at, onboarding_completed_at, onboarding_focus, paywall_dismissed_until, plus_interest_at, library_migrated_at, supabase_user_id FROM workspaces WHERE supabase_user_id = ? LIMIT 1',
+  ).bind(userId).first();
 }
 
 async function authenticateWorkspace(request, env) {
   const value = request.headers.get('authorization') || '';
-  const match = /^Bearer ([a-f0-9]{64})$/i.exec(value);
+  const match = /^Bearer (.+)$/.exec(value);
   if (!match) return null;
-  return getWorkspaceByToken(env, match[1]);
+  const token = match[1];
+  if (/^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$/.test(token)) {
+    const user = await verifySupabaseAccessToken(token, env);
+    return user ? getWorkspaceBySupabaseUserId(env, user.id) : null;
+  }
+  if (!/^[a-f0-9]{64}$/i.test(token)) return null;
+  return getWorkspaceByToken(env, token);
 }
 
 function validateRecord(record) {
@@ -457,13 +490,61 @@ async function handleWorkspaceApi(request, env, origin, pathname) {
   if (!env.DB) return jsonResponse({ error: 'La base de données ThreadLens n’est pas configurée.' }, 503, origin);
 
   try {
-    if (pathname === '/api/workspace/create' || pathname === '/api/workspace/access') {
+    if (pathname === '/api/workspace/create' || pathname === '/api/workspace/access' || pathname === '/api/workspace/link') {
       if (request.method !== 'POST') return jsonResponse({ error: 'Méthode non autorisée.' }, 405, origin);
       if (!(await enforceWorkspaceRateLimit(request, env))) {
         return jsonResponse({ error: 'Trop de demandes. Réessaie dans une minute.' }, 429, origin);
       }
       const body = await readWorkspaceJson(request);
+      const authorization = request.headers.get('authorization') || '';
+      const bearer = /^Bearer (.+)$/.exec(authorization)?.[1] || '';
+      const supabaseUser = await verifySupabaseAccessToken(bearer, env);
+
+      if (pathname === '/api/workspace/link') {
+        if (!supabaseUser) return jsonResponse({ error: 'Connecte-toi avec ton compte ThreadLens avant de rattacher une bibliothèque.' }, 401, origin);
+        const legacyToken = typeof body.legacyToken === 'string' ? body.legacyToken.toLowerCase() : '';
+        const legacyWorkspace = await getWorkspaceByToken(env, legacyToken);
+        if (!legacyWorkspace) return jsonResponse({ error: 'Clé de bibliothèque invalide.' }, 401, origin);
+        if (legacyWorkspace.supabase_user_id && legacyWorkspace.supabase_user_id !== supabaseUser.id) {
+          return jsonResponse({ error: 'Cette bibliothèque est déjà liée à un autre compte. Aucun contenu n’a été déplacé.' }, 409, origin);
+        }
+        try {
+          await env.DB.prepare(
+            'UPDATE workspaces SET supabase_user_id = ?, updated_at = ? WHERE id = ? AND (supabase_user_id IS NULL OR supabase_user_id = ?)',
+          ).bind(supabaseUser.id, Date.now(), legacyWorkspace.id, supabaseUser.id).run();
+        } catch {
+          return jsonResponse({ error: 'Cette bibliothèque ne peut pas être rattachée à ce compte. Vérifie le compte propriétaire.' }, 409, origin);
+        }
+        const linked = await getWorkspaceBySupabaseUserId(env, supabaseUser.id);
+        if (!linked || linked.id !== legacyWorkspace.id) {
+          return jsonResponse({ error: 'Cette bibliothèque est déjà liée à un autre compte. Aucun contenu n’a été déplacé.' }, 409, origin);
+        }
+        await trackWorkspaceActivity(env, request, linked.id).catch(() => undefined);
+        return jsonResponse({ credentials: { id: linked.id, token: '' }, profile: workspaceProfile(linked) }, 200, origin);
+      }
+
       if (pathname.endsWith('/create')) {
+        if (supabaseUser) {
+          let row = await getWorkspaceBySupabaseUserId(env, supabaseUser.id);
+          if (!row) {
+            const id = crypto.randomUUID();
+            const inaccessibleLegacyToken = makeWorkspaceToken();
+            const tokenHash = await sha256Hex(inaccessibleLegacyToken);
+            const now = Date.now();
+            try {
+              await env.DB.prepare(
+                'INSERT INTO workspaces (id, token_hash, created_at, updated_at, supabase_user_id) VALUES (?, ?, ?, ?, ?)',
+              ).bind(id, tokenHash, now, now, supabaseUser.id).run();
+            } catch {
+              // Another login tab may have provisioned the same user's workspace.
+            }
+            row = await getWorkspaceBySupabaseUserId(env, supabaseUser.id);
+          }
+          if (!row) return jsonResponse({ error: 'Impossible de créer ta bibliothèque. Réessaie.' }, 503, origin);
+          await trackWorkspaceActivity(env, request, row.id).catch(() => undefined);
+          return jsonResponse({ credentials: { id: row.id, token: '' }, profile: workspaceProfile(row) }, 200, origin);
+        }
+
         const id = crypto.randomUUID();
         const token = makeWorkspaceToken();
         const tokenHash = await sha256Hex(token);
@@ -472,7 +553,7 @@ async function handleWorkspaceApi(request, env, origin, pathname) {
           'INSERT INTO workspaces (id, token_hash, created_at, updated_at) VALUES (?, ?, ?, ?)',
         ).bind(id, tokenHash, now, now).run();
         const row = await env.DB.prepare(
-          'SELECT id, created_at, onboarding_completed_at, onboarding_focus, paywall_dismissed_until, plus_interest_at, library_migrated_at FROM workspaces WHERE id = ?',
+          'SELECT id, created_at, onboarding_completed_at, onboarding_focus, paywall_dismissed_until, plus_interest_at, library_migrated_at, supabase_user_id FROM workspaces WHERE id = ?',
         ).bind(id).first();
         await trackWorkspaceActivity(env, request, id).catch(() => undefined);
         return jsonResponse({ credentials: { id, token }, profile: workspaceProfile(row) }, 201, origin);
@@ -481,6 +562,21 @@ async function handleWorkspaceApi(request, env, origin, pathname) {
       const token = typeof body.token === 'string' ? body.token.toLowerCase() : '';
       const row = await getWorkspaceByToken(env, token);
       if (!row) return jsonResponse({ error: 'Clé de bibliothèque invalide.' }, 401, origin);
+      if (supabaseUser) {
+        if (row.supabase_user_id && row.supabase_user_id !== supabaseUser.id) {
+          return jsonResponse({ error: 'Cette bibliothèque est déjà liée à un autre compte. Aucun contenu n’a été déplacé.' }, 409, origin);
+        }
+        try {
+          await env.DB.prepare(
+            'UPDATE workspaces SET supabase_user_id = ?, updated_at = ? WHERE id = ? AND (supabase_user_id IS NULL OR supabase_user_id = ?)',
+          ).bind(supabaseUser.id, Date.now(), row.id, supabaseUser.id).run();
+        } catch {
+          return jsonResponse({ error: 'Cette bibliothèque ne peut pas être rattachée à ce compte.' }, 409, origin);
+        }
+        const linked = await getWorkspaceBySupabaseUserId(env, supabaseUser.id);
+        if (!linked || linked.id !== row.id) return jsonResponse({ error: 'Cette bibliothèque est déjà liée à un autre compte.' }, 409, origin);
+        return jsonResponse({ credentials: { id: linked.id, token: '' }, profile: workspaceProfile(linked) }, 200, origin);
+      }
       await trackWorkspaceActivity(env, request, row.id).catch(() => undefined);
       return jsonResponse({ credentials: { id: row.id, token }, profile: workspaceProfile(row) }, 200, origin);
     }
