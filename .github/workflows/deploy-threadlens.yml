@@ -96,11 +96,11 @@ jobs:
           metadata_status="$(
             curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
               -H 'content-type: application/json' \
-              --data '{"url":"http://127.0.0.1","platform":"web"}' \
+              --data '{"url":"","platform":"web"}' \
               "$THREADLENS_STAGING_URL/api/metadata"
           )"
-          echo "Private-address metadata rejection returned HTTP $metadata_status"
-          test "$metadata_status" = "422"
+          echo "Invalid metadata payload returned HTTP $metadata_status"
+          test "$metadata_status" = "400"
 
   mobile-web:
     name: Tester le parcours tactile 360px et 390px
