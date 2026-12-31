@@ -813,3 +813,17 @@ test('binds D1 workspaces to verified Supabase users and rejects cross-account a
     globalThis.fetch = originalFetch;
   }
 });
+
+
+test('metadata API rejects loopback targets before making an outbound request', async () => {
+  const env = createEnv();
+  const origin = 'https://threadlens.scholasync.com';
+  const response = await fetchHandler(new Request(origin + '/api/metadata', {
+    method: 'POST',
+    headers: { origin, 'content-type': 'application/json' },
+    body: JSON.stringify({ url: 'http://127.0.0.1/admin', platform: 'web' }),
+  }), env);
+  assert.equal(response.status, 422);
+  const payload = await response.json();
+  assert.match(payload.error, /adresses réseau privées/i);
+});
