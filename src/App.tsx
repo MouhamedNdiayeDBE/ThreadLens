@@ -323,6 +323,12 @@ function AppExperience({ showApp, enterApp }: { showApp: boolean; enterApp: () =
       setWorkspaceError('');
       return;
     }
+    if (!showApp) {
+      setWorkspaceAuthToken(auth.session?.access_token ?? null);
+      setWorkspaceReady(false);
+      setWorkspaceError('');
+      return;
+    }
     if (!auth.ready || !auth.session || !auth.user || !auth.accountReady || !auth.account) {
       setWorkspaceAuthToken(auth.session?.access_token ?? null);
       setWorkspaceReady(false);
@@ -364,7 +370,7 @@ function AppExperience({ showApp, enterApp }: { showApp: boolean; enterApp: () =
     });
 
     return () => { active = false; };
-  }, [auth.configured, auth.ready, auth.session?.access_token, auth.user?.id, auth.accountReady, auth.account?.user_id]);
+  }, [showApp, auth.configured, auth.ready, auth.session?.access_token, auth.user?.id, auth.accountReady, auth.account?.user_id]);
 
   if (!showApp) return <LandingPage onStart={enterApp} />;
 
@@ -372,7 +378,7 @@ function AppExperience({ showApp, enterApp }: { showApp: boolean; enterApp: () =
     if (!auth.ready || (auth.session && !auth.accountReady)) {
       return <div className="loading" role="status">Préparation de ton compte ThreadLens…</div>;
     }
-    if (!auth.session) return <AuthScreen />;
+    if (!auth.session || auth.isRecoveringPassword) return <AuthScreen />;
     if (auth.error && !auth.account) {
       return (
         <main className="auth-screen"><section className="auth-layout"><div className="auth-panel">
