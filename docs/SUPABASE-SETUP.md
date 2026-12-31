@@ -44,7 +44,7 @@ Conserver la confirmation e-mail activée. Configurer un SMTP fiable avant la pr
 
 ## Variables à configurer
 
-Client Vite (valeurs publiques) :
+Client Vite (valeurs publiques, configurées dans les variables d’environnement des builds web et Android) :
 - `VITE_SUPABASE_URL`
 - `VITE_SUPABASE_PUBLISHABLE_KEY`
 
@@ -52,7 +52,9 @@ Cloudflare Worker (les mêmes valeurs publiques, nécessaires à la validation s
 - `SUPABASE_URL`
 - `SUPABASE_PUBLISHABLE_KEY`
 
-Configurer les secrets/variables dans l'environnement ThreadLens correspondant. Le Worker valide le jeton auprès de Supabase Auth avant d'ouvrir un espace D1. Il n'utilise jamais de service-role key.
+Configurer les variables Vite et les deux secrets Worker dans chaque environnement ThreadLens correspondant. Le Worker valide chaque JWT auprès de Supabase Auth avant d'ouvrir un espace D1. Il n'utilise jamais de service-role key.
+
+Pour l'environnement Cloudflare : `npx wrangler@4 secret put SUPABASE_URL` puis `npx wrangler@4 secret put SUPABASE_PUBLISHABLE_KEY` (ajouter `--env staging` pour le staging). Les deux valeurs doivent correspondre au même projet dédié.
 
 ## Parcours des anciennes bibliothèques
 
@@ -61,3 +63,8 @@ Configurer les secrets/variables dans l'environnement ThreadLens correspondant. 
 ## Paywall
 
 Les abonnements payants restent vérifiés côté Worker auprès de SasPay et stockés dans D1 pendant cette phase. Le navigateur n'active jamais une formule à partir du seul retour de la page de paiement. Le paywall réutilise le flux de checkout existant et préremplit les coordonnées depuis le compte connecté.
+
+
+## Limites de migration volontairement conservatrices
+
+Cette première phase met Supabase au centre de l'identité (Auth) et du profil ThreadLens (Postgres/RLS). Les enregistrements de bibliothèque et les droits SasPay restent dans D1 pendant le rattachement des anciens espaces : cela évite une copie destructive ou une modification de la facturation avant que l'authentification ne soit configurée et vérifiée. Le Worker fait le lien entre l'identité Supabase vérifiée et l'espace D1, avec un index unique et un refus de rattachement si un autre compte en est déjà propriétaire. La migration complète du contenu D1 vers Postgres devra être un chantier séparé, avec comparaison des volumes et vérification de parité avant toute bascule.
