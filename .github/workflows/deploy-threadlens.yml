@@ -78,6 +78,8 @@ jobs:
           set -euo pipefail
           curl --location --max-redirs 5 --fail --silent --show-error "$THREADLENS_STAGING_URL/healthz" | tee /tmp/health.json
           grep -q '"service":"threadlens"' /tmp/health.json
+          curl --location --max-redirs 5 --fail --silent --show-error "$THREADLENS_STAGING_URL/readyz" | tee /tmp/ready.json
+          grep -q '"schema":5' /tmp/ready.json
 
           for path in / /privacy /support /terms/; do
             status="$(curl --location --max-redirs 5 --silent --show-error --output /dev/null --write-out '%{http_code}' "$THREADLENS_STAGING_URL$path")"
