@@ -31,7 +31,7 @@ export interface CloudRecord {
   data: SavedItem | Collection | Relation | Settings | SearchHistoryEntry[];
 }
 
-const API_BASE = (import.meta.env.VITE_METADATA_API_BASE_URL || '').replace(/\\/+$/, '');
+const API_BASE = (import.meta.env.VITE_METADATA_API_BASE_URL || '').replace(/\/+$/, '');
 
 let workspaceInstallationId: string | null = null;
 
