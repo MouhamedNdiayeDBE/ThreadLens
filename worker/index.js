@@ -231,7 +231,7 @@ async function handleAdminMetrics(request, env, origin) {
       env.DB.prepare('SELECT COUNT(*) AS total FROM workspaces WHERE onboarding_completed_at IS NOT NULL').first(),
       env.DB.prepare('SELECT COUNT(*) AS total FROM workspaces WHERE onboarding_completed_at IS NOT NULL AND first_item_saved_at IS NOT NULL').first(),
       env.DB.prepare('SELECT COUNT(*) AS total FROM workspaces w WHERE NOT EXISTS (SELECT 1 FROM workspace_installations wi WHERE wi.workspace_id = w.id)').first(),
-      env.DB.prepare('SELECT COUNT(*) AS total FROM analytics_installations').first(),
+      env.DB.prepare('SELECT COUNT(DISTINCT installation_hash) AS total FROM workspace_installations').first(),
       env.DB.prepare("SELECT COUNT(DISTINCT wi.installation_hash) AS total FROM workspace_installations wi INNER JOIN workspaces w ON w.id = wi.workspace_id WHERE w.onboarding_completed_at IS NOT NULL AND w.first_item_saved_at IS NOT NULL").first(),
       env.DB.prepare('SELECT COUNT(DISTINCT installation_hash) AS total FROM workspace_activity_daily WHERE last_seen_at >= ?').bind(now - 24 * 60 * 60 * 1000).first(),
       env.DB.prepare('SELECT COUNT(DISTINCT installation_hash) AS total FROM workspace_activity_daily WHERE last_seen_at >= ?').bind(now - 7 * 24 * 60 * 60 * 1000).first(),
