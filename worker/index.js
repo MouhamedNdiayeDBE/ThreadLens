@@ -499,6 +499,9 @@ async function handleWorkspaceApi(request, env, origin, pathname) {
       const authorization = request.headers.get('authorization') || '';
       const bearer = /^Bearer (.+)$/.exec(authorization)?.[1] || '';
       const supabaseUser = await verifySupabaseAccessToken(bearer, env);
+      if (/^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$/.test(bearer) && !supabaseUser) {
+        return jsonResponse({ error: 'Session Supabase invalide ou expirée. Reconnecte-toi.' }, 401, origin);
+      }
 
       if (pathname === '/api/workspace/link') {
         if (!supabaseUser) return jsonResponse({ error: 'Connecte-toi avec ton compte ThreadLens avant de rattacher une bibliothèque.' }, 401, origin);
