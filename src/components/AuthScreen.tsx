@@ -31,7 +31,7 @@ export function AuthScreen() {
     event.preventDefault();
     setLocalError('');
     setNotice('');
-    if (!email.trim()) {
+    if (mode !== 'update' && !email.trim()) {
       setLocalError('Saisis ton adresse e-mail.');
       return;
     }
@@ -98,8 +98,10 @@ export function AuthScreen() {
           </div>
 
           <form className="auth-form" onSubmit={(event) => void submit(event)} noValidate>
-            <label htmlFor="auth-email">Adresse e-mail</label>
-            <div className="auth-input-wrap"><Icon name="mail" size={17}/><input id="auth-email" type="email" autoComplete="email" inputMode="email" placeholder="toi@exemple.com" value={email} onChange={(event) => setEmail(event.target.value)} required /></div>
+            {mode !== 'update' && <>
+              <label htmlFor="auth-email">Adresse e-mail</label>
+              <div className="auth-input-wrap"><Icon name="mail" size={17}/><input id="auth-email" type="email" autoComplete="email" inputMode="email" placeholder="toi@exemple.com" value={email} onChange={(event) => setEmail(event.target.value)} required /></div>
+            </>}
             {mode !== 'reset' && <>
               <div className="auth-password-label"><label htmlFor="auth-password">Mot de passe</label>{mode === 'login' && <button type="button" className="auth-text-button" onClick={() => { setMode('reset'); setLocalError(''); setNotice(''); }}>Oublié ?</button>}</div>
               <div className="auth-input-wrap"><Icon name="key-round" size={17}/><input id="auth-password" type={showPassword ? 'text' : 'password'} autoComplete={mode === 'login' ? 'current-password' : 'new-password'} placeholder="8 caractères minimum" value={password} onChange={(event) => setPassword(event.target.value)} minLength={8} required /><button type="button" className="auth-reveal" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? 'Masquer le mot de passe' : 'Afficher le mot de passe'}><Icon name={showPassword ? 'eye-off' : 'eye'} size={16}/></button></div>
