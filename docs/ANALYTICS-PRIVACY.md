@@ -21,13 +21,13 @@ ThreadLens ne collecte pas dans cette mesure :
 - URL enregistrée, titre, note, tag, recherche ou contenu de bibliothèque ;
 - empreinte du navigateur, caractéristiques de l’appareil ou identifiant publicitaire.
 
-Le serveur reçoit un UUID aléatoire de première partie uniquement après consentement, le hache avec SHA-256 et conserve les heures de première / dernière activité et des agrégats quotidiens par installation et espace. Les lignes d’activité et les identités inactives sont purgées après 400 jours par le nettoyage programmé. La suppression du consentement depuis l’application supprime les associations et l’historique de mesure de cette installation sur le serveur, sans toucher à la bibliothèque ni aux paiements.
+Le serveur reçoit un UUID aléatoire de première partie uniquement après consentement, le hache avec SHA-256 et conserve les heures de première / dernière activité et des agrégats quotidiens par installation et espace. Les lignes d’activité et les identités inactives sont purgées après 400 jours par un nettoyage serveur opportuniste, déclenché au plus une fois toutes les 24 heures lors d’une activité consentante ou de l’ouverture du tableau de bord privé. La suppression du consentement depuis l’application supprime les associations et l’historique de mesure de cette installation sur le serveur, sans toucher à la bibliothèque ni aux paiements.
 
 ## Activer / désactiver
 
 - Activation : Paramètres → Confidentialité → « Partager des statistiques d’usage anonymes ».
-- Désactivation : décocher le même réglage. L’application demande alors au serveur d’effacer les données de mesure associées à cette installation avant de supprimer l’identifiant local.
-- Effacer les données du navigateur / désinstaller l’application crée une nouvelle identité lors d’un futur consentement ; cela ne remplace pas la désactivation dans Paramètres.
+- Désactivation : décocher le même réglage. L’application arrête immédiatement d’envoyer l’identifiant sur cet appareil. Elle demande ensuite au serveur d’effacer les associations et l’historique de mesure ; si l’appareil est hors ligne, l’identifiant est conservé localement uniquement pour réessayer cette suppression au retour de la connexion.
+- Effacer les données du navigateur / désinstaller l’application crée une nouvelle identité lors d’un futur consentement ; cela ne remplace pas la désactivation dans Paramètres. Une demande de suppression encore en attente ne peut être terminée qu’à partir de l’installation qui détient l’identifiant.
 
 ## Accès au tableau de bord privé
 
