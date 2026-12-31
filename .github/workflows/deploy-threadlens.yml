@@ -2,14 +2,14 @@ name: ThreadLens — Cloudflare staging + APK Android
 
 on:
   push:
-    branches: [main, fix/cloudflare-prod-deploy-gate]
+    branches: [main, fix/cloudflare-prod-deploy-gate, feat/supabase-auth-paywall-onboarding-hud]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: threadlens-staging-main
+  group: threadlens-staging-${{ github.ref }}
   cancel-in-progress: true
 
 env:
