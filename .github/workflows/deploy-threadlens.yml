@@ -57,6 +57,8 @@ jobs:
       - name: Construire la PWA pour staging
         env:
           VITE_METADATA_API_BASE_URL: https://threadlens-staging.mn4043607.workers.dev
+          VITE_SUPABASE_URL: ${{ vars.THREADLENS_SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.THREADLENS_SUPABASE_PUBLISHABLE_KEY }}
         run: npm run build
 
       - name: Appliquer les migrations D1 staging avec le jeton dédié
@@ -161,6 +163,8 @@ jobs:
       - name: Construire l'application embarquée avec l'API staging
         env:
           VITE_METADATA_API_BASE_URL: https://threadlens-staging.mn4043607.workers.dev
+          VITE_SUPABASE_URL: ${{ vars.THREADLENS_SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.THREADLENS_SUPABASE_PUBLISHABLE_KEY }}
         run: npm run build:android
       - name: Générer le projet Android Capacitor
         run: |
