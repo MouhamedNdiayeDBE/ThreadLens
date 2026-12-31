@@ -832,6 +832,14 @@ export async function fetchHandler(request, env) {
     if (!env.DB) return jsonResponse({ status: 'not_ready', service: 'threadlens', reason: 'database_unavailable' }, 503);
     if (!env.METADATA_LIMITER) return jsonResponse({ status: 'not_ready', service: 'threadlens', reason: 'metadata_limiter_unavailable' }, 503);
     try {
+      const limiterProbe = await env.METADATA_LIMITER.limit({ key: 'readiness:' + crypto.randomUUID() });
+      if (!limiterProbe?.success) {
+        return jsonResponse({ status: 'not_ready', service: 'threadlens', reason: 'metadata_limiter_unavailable' }, 503);
+      }
+    } catch {
+      return jsonResponse({ status: 'not_ready', service: 'threadlens', reason: 'metadata_limiter_unavailable' }, 503);
+    }
+    try {
       await env.DB.prepare('SELECT first_item_saved_at, supabase_user_id FROM workspaces LIMIT 0').all();
       await env.DB.prepare('SELECT installation_hash FROM analytics_installations LIMIT 0').all();
       await env.DB.prepare('SELECT last_seen_at FROM workspace_activity_daily LIMIT 0').all();
