@@ -10,12 +10,12 @@ const CONFIRM_WORD = 'SUPPRIMER';
 
 export function Settings() {
   const lib = useLibrary();
-  const { settings, updateSettings, items, collections, history, clearHistory, exportData, importBackup, deleteAllData } = lib;
+  const { settings, updateSettings, items, collections, history, clearHistory, exportData, importBackup, deleteAllData, analyticsConsent, setAnalyticsConsent } = lib;
   const fileRef = useRef<HTMLInputElement>(null);
   const [importMsg, setImportMsg] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [confirmText, setConfirmText] = useState('');
-  const [deleted, setDeleted] = useState(false);
+  const [deleted, setDeleted] = useState(false);\n  const [analyticsSaving, setAnalyticsSaving] = useState(false);\n  const [analyticsError, setAnalyticsError] = useState('');
   const [storage, setStorage] = useState<{ persisted: boolean | null; usage: number | null }>({ persisted: null, usage: null });
 
   useEffect(() => {
@@ -109,6 +109,28 @@ export function Settings() {
         <p>
           Ta bibliothèque (liens, notes, tags, collections, relations, passages, préférences et historique) est sauvegardée dans la base ThreadLens. Une copie IndexedDB sur cet appareil sert de cache et garde les changements hors connexion en attente de synchronisation. Aucun compte e-mail n’est requis : une clé privée donne accès à cet espace et se gère plus bas. Lorsqu’une URL valide est saisie, l’URL complète et le nom de la plateforme sont aussi envoyés par HTTPS au serveur pour récupérer les métadonnées publiques. Évite les URL contenant des jetons d’accès, codes privés ou identifiants de session.
         </p>
+        <div className="field" style={{ marginTop: 18 }}>
+          <label className="checkbox">
+            <input
+              type="checkbox"
+              checked={analyticsConsent}
+              disabled={analyticsSaving}
+              onChange={(event) => {
+                const enabled = event.target.checked;
+                setAnalyticsSaving(true);
+                setAnalyticsError('');
+                void setAnalyticsConsent(enabled)
+                  .catch((error) => setAnalyticsError(error instanceof Error ? error.message : 'Impossible de modifier ce choix.'))
+                  .finally(() => setAnalyticsSaving(false));
+              }}
+            />
+            Partager des statistiques d’usage anonymes {analyticsSaving ? '…' : ''}
+          </label>
+          <p className="muted small">
+            Désactivé par défaut. Si tu l’actives, ThreadLens utilise un identifiant aléatoire propre à cette installation ; seul son hash est conservé sur le serveur pour compter les installations activées et actives. Aucun lien, titre, note, e-mail, numéro ou adresse IP n’est ajouté à ces statistiques. Une installation n’est pas une personne vérifiée.
+          </p>
+          {analyticsError && <p className="error small" role="alert">{analyticsError}</p>}
+        </div>
         <label className="checkbox">
           <input type="checkbox" checked={settings.saveSearchHistory} onChange={(e) => updateSettings({ saveSearchHistory: e.target.checked })} />
           Garder l’historique de mes recherches
