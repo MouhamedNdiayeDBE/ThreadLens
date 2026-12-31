@@ -808,7 +808,7 @@ test('binds D1 workspaces to verified Supabase users and rejects cross-account a
       headers: { ...headers, authorization: 'Bearer invalid.header.signature' },
       body: '{}',
     }), env);
-    assert.equal(invalidToken.status, 201);
+    assert.equal(invalidToken.status, 401);
   } finally {
     globalThis.fetch = originalFetch;
   }
