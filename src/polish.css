@@ -1367,3 +1367,9 @@ button, a { -webkit-tap-highlight-color: transparent; }
   .onboarding-focus-option small {font-size:.48rem;}
   .onboarding-hud-shell .onboarding-bottomline {font-size:.48rem;}
 }
+
+
+.workspace-account-bound {display:grid;gap:5px;padding:12px;border:1px solid var(--border);border-radius:10px;background:var(--surface-2);}
+.workspace-account-bound > span {display:flex;align-items:center;gap:7px;color:#37845a;font-size:.66rem;font-weight:800;}
+.workspace-account-bound > strong {overflow-wrap:anywhere;color:var(--text);font-size:.82rem;}
+.workspace-account-bound > small {color:var(--muted);font-size:.67rem;line-height:1.5;}
