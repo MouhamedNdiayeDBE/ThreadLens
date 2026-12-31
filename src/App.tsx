@@ -273,7 +273,9 @@ function Shell() {
             <span className="storage-flash"><Icon name="lock" size={16} /></span>
             <div>
               <strong>Sauvegarde ThreadLens</strong>
-              <span>Ta bibliothèque est conservée dans un espace privé. Une clé permet de la retrouver sur un autre appareil.</span>
+              <span>{auth.configured && auth.user
+                ? 'Ta bibliothèque est liée à ton compte vérifié. Connecte-toi avec la même adresse sur tes autres appareils.'
+                : 'Ta bibliothèque reste dans un espace privé. Tu peux conserver sa clé pour retrouver cet espace ailleurs.'}</span>
             </div>
           </div>
           <nav className="sidebar-legal-links" aria-label="Informations légales">
