@@ -346,3 +346,39 @@ export function saveAnalyticsConsent(consent: boolean): Promise<void> {
   });
 }
 
+
+
+/** Stockage des sessions Supabase dans IndexedDB, jamais dans localStorage. */
+export async function getSupabaseAuthStorageItem(key: string): Promise<string | null> {
+  const value = await transaction([META], 'readonly', (tx) =>
+    wrap(tx.objectStore(META).get('supabase:' + key) as IDBRequest<string | undefined>),
+  );
+  return typeof value === 'string' ? value : null;
+}
+
+export function setSupabaseAuthStorageItem(key: string, value: string): Promise<void> {
+  return transaction([META], 'readwrite', (tx) => {
+    tx.objectStore(META).put(value, 'supabase:' + key);
+  });
+}
+
+export function removeSupabaseAuthStorageItem(key: string): Promise<void> {
+  return transaction([META], 'readwrite', (tx) => {
+    tx.objectStore(META).delete('supabase:' + key);
+  });
+}
+
+
+/** Supabase user currently bound to this local workspace (prevents cross-account imports). */
+export async function getWorkspaceSupabaseUserId(): Promise<string | null> {
+  const value = await transaction([META], 'readonly', (tx) =>
+    wrap(tx.objectStore(META).get('workspaceSupabaseUserId') as IDBRequest<string | undefined>),
+  );
+  return typeof value === 'string' ? value : null;
+}
+
+export function saveWorkspaceSupabaseUserId(userId: string): Promise<void> {
+  return transaction([META], 'readwrite', (tx) => {
+    tx.objectStore(META).put(userId, 'workspaceSupabaseUserId');
+  });
+}

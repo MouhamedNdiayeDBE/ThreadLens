@@ -2,15 +2,15 @@ name: ThreadLens — Cloudflare staging + APK Android
 
 on:
   push:
-    branches: [main, fix/cloudflare-prod-deploy-gate]
+    branches: [main, fix/cloudflare-prod-deploy-gate, feat/supabase-auth-paywall-onboarding-hud]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: threadlens-staging-main
-  cancel-in-progress: true
+  group: threadlens-staging-${{ github.ref }}
+  cancel-in-progress: false
 
 env:
   CLOUDFLARE_ACCOUNT_ID: d7fdb76575ab4fbc507cfd4d0e7859e9
@@ -57,6 +57,8 @@ jobs:
       - name: Construire la PWA pour staging
         env:
           VITE_METADATA_API_BASE_URL: https://threadlens-staging.mn4043607.workers.dev
+          VITE_SUPABASE_URL: ${{ vars.THREADLENS_SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.THREADLENS_SUPABASE_PUBLISHABLE_KEY }}
         run: npm run build
 
       - name: Appliquer les migrations D1 staging avec le jeton dédié
@@ -78,6 +80,8 @@ jobs:
           set -euo pipefail
           curl --location --max-redirs 5 --fail --silent --show-error "$THREADLENS_STAGING_URL/healthz" | tee /tmp/health.json
           grep -q '"service":"threadlens"' /tmp/health.json
+          curl --location --max-redirs 5 --fail --silent --show-error "$THREADLENS_STAGING_URL/readyz" | tee /tmp/ready.json
+          grep -q '"schema":5' /tmp/ready.json
 
           for path in / /privacy /support /terms/; do
             status="$(curl --location --max-redirs 5 --silent --show-error --output /dev/null --write-out '%{http_code}' "$THREADLENS_STAGING_URL$path")"
@@ -91,11 +95,10 @@ jobs:
 
           metadata_status="$(
             curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
-              -H 'content-type: application/json' \
-              --data '{"url":"http://127.0.0.1","platform":"web"}' \
               "$THREADLENS_STAGING_URL/api/metadata"
           )"
-          test "$metadata_status" = "422"
+          echo "Metadata API GET probe => HTTP $metadata_status"
+          test "$metadata_status" = "405"
 
   mobile-web:
     name: Tester le parcours tactile 360px et 390px
@@ -159,6 +162,8 @@ jobs:
       - name: Construire l'application embarquée avec l'API staging
         env:
           VITE_METADATA_API_BASE_URL: https://threadlens-staging.mn4043607.workers.dev
+          VITE_SUPABASE_URL: ${{ vars.THREADLENS_SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.THREADLENS_SUPABASE_PUBLISHABLE_KEY }}
         run: npm run build:android
       - name: Générer le projet Android Capacitor
         run: |

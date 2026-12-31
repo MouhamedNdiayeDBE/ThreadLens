@@ -20,6 +20,11 @@ import { Library } from './views/Library';
 import { Settings } from './views/Settings';
 import { SearchView } from './views/SearchView';
 import { LandingPage } from './views/LandingPage';
+import { AuthProvider, useAuth } from './components/AuthProvider';
+import { AuthScreen } from './components/AuthScreen';
+import * as db from './storage/db';
+import { createWorkspace, linkWorkspaceToSupabase, loadWorkspaceProfile, setWorkspaceAuthToken } from './services/workspace';
+import { isSupabaseConfigured } from './services/supabase';
 import { AdminMetrics } from './views/AdminMetrics';
 
 interface NavEntry {
@@ -55,6 +60,7 @@ function isTypingTarget(target: EventTarget | null): boolean {
 }
 
 function Shell() {
+  const auth = useAuth();
   const route = useRoute();
   const {
     ready,
@@ -170,8 +176,15 @@ function Shell() {
   if (!onboardingCompletedAt) {
     return (
       <Onboarding
-        onComplete={async (destination, initialUrl) => {
-          await completeOnboarding('personnel');
+        onComplete={async (destination, initialUrl, focus = 'personnel', shelfName = 'Mes trouvailles') => {
+          await completeOnboarding(focus);
+          if (auth.configured) {
+            await auth.updateAccount({
+              onboarding_focus: focus,
+              shelf_name: shelfName,
+              onboarding_completed_at: new Date().toISOString(),
+            });
+          }
           if (destination === 'capture') setAdding({ url: initialUrl ?? '' });
         }}
       />
@@ -261,7 +274,9 @@ function Shell() {
             <span className="storage-flash"><Icon name="lock" size={16} /></span>
             <div>
               <strong>Sauvegarde ThreadLens</strong>
-              <span>Ta bibliothèque est conservée dans un espace privé. Une clé permet de la retrouver sur un autre appareil.</span>
+              <span>{auth.configured && auth.user
+                ? 'Ta bibliothèque est liée à ton compte vérifié. Connecte-toi avec la même adresse sur tes autres appareils.'
+                : 'Ta bibliothèque reste dans un espace privé. Tu peux conserver sa clé pour retrouver cet espace ailleurs.'}</span>
             </div>
           </div>
           <nav className="sidebar-legal-links" aria-label="Informations légales">
@@ -297,6 +312,105 @@ function Shell() {
   );
 }
 
+function AppExperience({ showApp, enterApp }: { showApp: boolean; enterApp: () => void }) {
+  const auth = useAuth();
+  const [workspaceReady, setWorkspaceReady] = useState(!isSupabaseConfigured);
+  const [workspaceError, setWorkspaceError] = useState('');
+
+  useEffect(() => {
+    if (!auth.configured) {
+      setWorkspaceAuthToken(null);
+      setWorkspaceReady(true);
+      setWorkspaceError('');
+      return;
+    }
+    if (!showApp) {
+      setWorkspaceAuthToken(auth.session?.access_token ?? null);
+      setWorkspaceReady(false);
+      setWorkspaceError('');
+      return;
+    }
+    if (!auth.ready || !auth.session || !auth.user || !auth.accountReady || !auth.account) {
+      setWorkspaceAuthToken(auth.session?.access_token ?? null);
+      setWorkspaceReady(false);
+      setWorkspaceError('');
+      return;
+    }
+
+    let active = true;
+    setWorkspaceReady(false);
+    setWorkspaceError('');
+    void (async () => {
+      setWorkspaceAuthToken(auth.session!.access_token);
+      const storedOwner = await db.getWorkspaceSupabaseUserId();
+      if (storedOwner && storedOwner !== auth.user!.id) {
+        throw new Error('Une autre adresse e-mail est déjà liée à cette bibliothèque sur cet appareil. Reconnecte-toi avec le compte propriétaire ; aucun contenu n’a été transféré.');
+      }
+
+      let credentials = await db.getWorkspaceCredentials();
+      if (credentials?.token && /^[a-f0-9]{64}$/i.test(credentials.token)) {
+        // The current browser still has the legacy key. The Worker verifies the
+        // signed-in Supabase user and attaches only this explicitly-held workspace.
+        const linked = await linkWorkspaceToSupabase(credentials.token);
+        credentials = linked.credentials;
+      } else {
+        // A new device resolves the workspace by verified auth.uid(), never by email.
+        const created = await createWorkspace();
+        credentials = created.credentials;
+      }
+
+      await db.saveWorkspaceCredentials(credentials);
+      await db.saveWorkspaceSupabaseUserId(auth.user!.id);
+      const profile = await loadWorkspaceProfile(credentials);
+      await db.saveWorkspaceProfile(profile);
+      if (active) setWorkspaceReady(true);
+    })().catch((cause: unknown) => {
+      if (!active) return;
+      setWorkspaceError(cause instanceof Error ? cause.message : 'Impossible de préparer ta bibliothèque privée.');
+      setWorkspaceReady(false);
+    });
+
+    return () => { active = false; };
+  }, [showApp, auth.configured, auth.ready, auth.session?.access_token, auth.user?.id, auth.accountReady, auth.account?.user_id]);
+
+  if (!showApp) return <LandingPage onStart={enterApp} />;
+
+  if (auth.configured) {
+    if (!auth.ready || (auth.session && !auth.accountReady)) {
+      return <div className="loading" role="status">Préparation de ton compte ThreadLens…</div>;
+    }
+    if (!auth.session || auth.isRecoveringPassword) return <AuthScreen />;
+    if (auth.error && !auth.account) {
+      return (
+        <main className="auth-screen"><section className="auth-layout"><div className="auth-panel">
+          <span className="auth-panel-step">COMPTE THREADLENS</span>
+          <h2>Ton profil n’est pas accessible.</h2>
+          <p className="auth-story-lead">{auth.error}</p>
+          <button className="auth-submit" type="button" onClick={() => void auth.signOut()}>Se déconnecter</button>
+        </div></section></main>
+      );
+    }
+    if (workspaceError) {
+      return (
+        <main className="auth-screen"><section className="auth-layout"><div className="auth-panel">
+          <span className="auth-panel-step">BIBLIOTHÈQUE PRIVÉE</span>
+          <h2>Rattachement interrompu.</h2>
+          <p className="auth-story-lead">{workspaceError}</p>
+          <button className="auth-submit" type="button" onClick={() => window.location.reload()}>Réessayer</button>
+          <button className="auth-text-button" type="button" onClick={() => void auth.signOut()}>Se déconnecter</button>
+        </div></section></main>
+      );
+    }
+    if (!workspaceReady) return <div className="loading" role="status">Ouverture de ta bibliothèque privée…</div>;
+  }
+
+  return (
+    <LibraryProvider>
+      <Shell />
+    </LibraryProvider>
+  );
+}
+
 function AppRoot() {
   const [showApp, setShowApp] = useState(() => Capacitor.isNativePlatform() || window.location.hash.startsWith('#/'));
   const [showAdminMetrics, setShowAdminMetrics] = useState(() => window.location.hash.startsWith('#/internal/metrics'));
@@ -315,14 +429,12 @@ function AppRoot() {
     setShowApp(true);
   };
 
-  // Keep the owner metrics view outside LibraryProvider: opening it must not create a customer workspace.
+  // Keep private owner metrics outside customer authentication and LibraryProvider.
   if (showAdminMetrics) return <AdminMetrics />;
-  if (!showApp) return <LandingPage onStart={enterApp} />;
-
   return (
-    <LibraryProvider>
-      <Shell />
-    </LibraryProvider>
+    <AuthProvider>
+      <AppExperience showApp={showApp} enterApp={enterApp} />
+    </AuthProvider>
   );
 }
 

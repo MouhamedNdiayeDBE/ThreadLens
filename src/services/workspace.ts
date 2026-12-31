@@ -34,6 +34,12 @@ export interface CloudRecord {
 const API_BASE = (import.meta.env.VITE_METADATA_API_BASE_URL || '').replace(/\/+$/, '');
 
 let workspaceInstallationId: string | null = null;
+let workspaceAuthToken: string | null = null;
+
+/** Session JWT takes precedence over legacy per-workspace tokens. */
+export function setWorkspaceAuthToken(value: string | null): void {
+  workspaceAuthToken = value;
+}
 
 /** Configure uniquement un identifiant aléatoire de première partie après consentement. */
 export function setWorkspaceInstallationId(value: string | null): void {
@@ -46,7 +52,8 @@ async function request<T>(
 ): Promise<T> {
   const headers = new Headers();
   if (options.body !== undefined) headers.set('content-type', 'application/json');
-  if (options.credentials?.token) headers.set('authorization', 'Bearer ' + options.credentials.token);
+  const bearerToken = workspaceAuthToken || options.credentials?.token;
+  if (bearerToken) headers.set('authorization', 'Bearer ' + bearerToken);
   const installationId = options.installationId === undefined ? workspaceInstallationId : options.installationId;
   if (installationId) headers.set('x-threadlens-installation-id', installationId);
 
@@ -70,6 +77,13 @@ async function request<T>(
     throw new Error(message);
   }
   return payload as T;
+}
+
+export async function linkWorkspaceToSupabase(legacyToken: string): Promise<{ credentials: WorkspaceCredentials; profile: WorkspaceProfile }> {
+  return request<{ credentials: WorkspaceCredentials; profile: WorkspaceProfile }>('/api/workspace/link', {
+    method: 'POST',
+    body: { legacyToken: legacyToken.trim() },
+  });
 }
 
 export async function createWorkspace(): Promise<{ credentials: WorkspaceCredentials; profile: WorkspaceProfile }> {

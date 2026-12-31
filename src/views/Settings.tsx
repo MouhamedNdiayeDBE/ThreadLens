@@ -5,6 +5,7 @@ import { exportFilename, parseBackup, toCsv, toJson } from '../storage/backup';
 import { exportTextFile } from '../integrations/nativeFiles';
 import { useLibrary, type ImportSummary } from '../store';
 import { SubscriptionPlans } from '../components/SubscriptionPlans';
+import { AccountSettings } from '../components/AccountSettings';
 
 const CONFIRM_WORD = 'SUPPRIMER';
 
@@ -79,6 +80,8 @@ export function Settings() {
     <div className="page settings">
       <h1>Paramètres</h1>
       <p className="lead">Préférences, confidentialité et gestion de tes données.</p>
+
+      <AccountSettings />
 
       <section aria-labelledby="prefs">
         <h2 id="prefs">Préférences</h2>
