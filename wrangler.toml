@@ -18,7 +18,7 @@ SASPAY_PRO_AMOUNT_XOF = "4500"
 directory = "./dist"
 binding = "ASSETS"
 not_found_handling = "single-page-application"
-run_worker_first = ["/api/*", "/healthz", "/robots.txt", "/sitemap.xml", "/sw.js", "/", "/index.html", "/privacy", "/privacy/*", "/support", "/support/*", "/terms", "/terms/*"]
+run_worker_first = ["/api/*", "/healthz", "/readyz", "/robots.txt", "/sitemap.xml", "/sw.js", "/", "/index.html", "/privacy", "/privacy/*", "/support", "/support/*", "/terms", "/terms/*"]
 
 [[ratelimits]]
 name = "METADATA_LIMITER"
