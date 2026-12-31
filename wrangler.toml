@@ -104,10 +104,3 @@ persist = true
 
 [env.staging.observability.issues]
 enabled = true
-
-
-[triggers]
-crons = ["0 4 * * *"]
-
-[env.staging.triggers]
-crons = ["0 4 * * *"]
