@@ -60,6 +60,7 @@ function isTypingTarget(target: EventTarget | null): boolean {
 }
 
 function Shell() {
+  const auth = useAuth();
   const route = useRoute();
   const {
     ready,
