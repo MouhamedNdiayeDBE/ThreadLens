@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type CSSProperties, type FormEvent } from 'react';
 
 interface Metrics {
   generatedAt: string;
@@ -31,7 +31,7 @@ interface Metrics {
   };
 }
 
-const cardStyle: React.CSSProperties = {
+const cardStyle: CSSProperties = {
   border: '1px solid var(--line, #e5e7eb)',
   borderRadius: 16,
   padding: 18,
@@ -55,7 +55,7 @@ export function AdminMetrics() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
-  async function loadMetrics(event?: React.FormEvent) {
+  async function loadMetrics(event?: FormEvent) {
     event?.preventDefault();
     if (!token.trim() || busy) return;
     setBusy(true);
