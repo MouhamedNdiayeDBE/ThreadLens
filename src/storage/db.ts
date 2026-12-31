@@ -345,3 +345,23 @@ export function saveAnalyticsConsent(consent: boolean): Promise<void> {
     tx.objectStore(META).put(consent, 'analyticsConsent');
   });
 }
+
+/** Identité dont les données de mesure doivent encore être supprimées côté serveur. */
+export async function getPendingAnalyticsRemovalId(): Promise<string | null> {
+  const value = await transaction([META], 'readonly', (tx) =>
+    wrap(tx.objectStore(META).get('analyticsPendingRemovalId') as IDBRequest<string | undefined>),
+  );
+  return typeof value === 'string' ? value : null;
+}
+
+export function savePendingAnalyticsRemovalId(id: string): Promise<void> {
+  return transaction([META], 'readwrite', (tx) => {
+    tx.objectStore(META).put(id, 'analyticsPendingRemovalId');
+  });
+}
+
+export function clearPendingAnalyticsRemovalId(): Promise<void> {
+  return transaction([META], 'readwrite', (tx) => {
+    tx.objectStore(META).delete('analyticsPendingRemovalId');
+  });
+}
