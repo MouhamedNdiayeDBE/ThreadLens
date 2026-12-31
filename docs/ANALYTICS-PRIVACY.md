@@ -50,4 +50,4 @@ Saisir le même jeton dans le tableau de bord. Il reste uniquement en mémoire d
 
 ## Déploiement
 
-La migration 0004_privacy_safe_analytics.sql doit être appliquée par le workflow de production centralisé EcoleOS, après revue et CI verte. Le Worker doit être publié ensuite. Le secret THREADLENS_ANALYTICS_ADMIN_TOKEN est indépendant des secrets de déploiement et doit être posé une fois dans l’environnement du Worker de production. Le cron quotidien purge les données de mesure de plus de 400 jours.
+La migration 0004_privacy_safe_analytics.sql doit être appliquée par le workflow de production centralisé EcoleOS, après revue et CI verte. Le Worker doit être publié ensuite. Le secret THREADLENS_ANALYTICS_ADMIN_TOKEN est indépendant des secrets de déploiement et doit être posé une fois dans l’environnement du Worker de production. Le nettoyage de rétention est déclenché au maximum une fois toutes les 24 heures par le Worker, lors d’une activité consentante ou de l’ouverture du tableau de bord ; aucun cron Worker supplémentaire n’est créé.
