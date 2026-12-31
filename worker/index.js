@@ -326,9 +326,9 @@ async function getWorkspaceByToken(env, token) {
 }
 
 async function verifySupabaseAccessToken(token, env) {
-  const supabaseUrl = String(env.SUPABASE_URL || '').trim().replace(/\\/+$/, '');
+  const supabaseUrl = String(env.SUPABASE_URL || '').trim().replace(/\/+$/, '');
   const publishableKey = String(env.SUPABASE_PUBLISHABLE_KEY || '').trim();
-  if (!supabaseUrl || !publishableKey || !/^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$/.test(token)) return null;
+  if (!supabaseUrl || !publishableKey || !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(token)) return null;
 
   const response = await fetch(supabaseUrl + '/auth/v1/user', {
     method: 'GET',
@@ -357,7 +357,7 @@ async function authenticateWorkspace(request, env) {
   const match = /^Bearer (.+)$/.exec(value);
   if (!match) return null;
   const token = match[1];
-  if (/^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$/.test(token)) {
+  if (/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(token)) {
     const user = await verifySupabaseAccessToken(token, env);
     return user ? getWorkspaceBySupabaseUserId(env, user.id) : null;
   }
@@ -499,7 +499,7 @@ async function handleWorkspaceApi(request, env, origin, pathname) {
       const authorization = request.headers.get('authorization') || '';
       const bearer = /^Bearer (.+)$/.exec(authorization)?.[1] || '';
       const supabaseUser = await verifySupabaseAccessToken(bearer, env);
-      if (/^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$/.test(bearer) && !supabaseUser) {
+      if (/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(bearer) && !supabaseUser) {
         return jsonResponse({ error: 'Session Supabase invalide ou expirée. Reconnecte-toi.' }, 401, origin);
       }
 
