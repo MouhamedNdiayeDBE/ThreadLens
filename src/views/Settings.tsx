@@ -15,7 +15,9 @@ export function Settings() {
   const [importMsg, setImportMsg] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [confirmText, setConfirmText] = useState('');
-  const [deleted, setDeleted] = useState(false);\n  const [analyticsSaving, setAnalyticsSaving] = useState(false);\n  const [analyticsError, setAnalyticsError] = useState('');
+  const [deleted, setDeleted] = useState(false);
+  const [analyticsSaving, setAnalyticsSaving] = useState(false);
+  const [analyticsError, setAnalyticsError] = useState('');
   const [storage, setStorage] = useState<{ persisted: boolean | null; usage: number | null }>({ persisted: null, usage: null });
 
   useEffect(() => {
