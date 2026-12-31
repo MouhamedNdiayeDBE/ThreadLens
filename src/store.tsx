@@ -345,6 +345,16 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
           credentials = created.credentials;
           credentialsRef.current = credentials;
           await db.saveWorkspaceCredentials(credentials);
+          const pendingId = !ref.current.analyticsConsent ? await db.getInstallationId().catch(() => null) : null;
+          if (pendingId) {
+            try {
+              await forgetAnalyticsIdentity(credentials, pendingId);
+              await db.clearInstallationId();
+              update({ analyticsRemovalPending: false });
+            } catch {
+              update({ analyticsRemovalPending: true });
+            }
+          }
           await replaceCloudLibrary(credentials, asCloudLibrary(ref.current));
           pendingSyncRef.current = { upsert: [], remove: [] };
           await db.saveSyncQueue(pendingSyncRef.current);
@@ -364,13 +374,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
           const billing = await loadBillingStatus(credentials).catch(() => ({ ...DEFAULT_BILLING_STATUS }));
           update({ ...profileFields(profile), billing, storageError: null });
         } else {
-          await flushPending(credentials);
-          const billing = await loadBillingStatus(credentials).catch(() => ({ ...DEFAULT_BILLING_STATUS }));
-          update({ billing, storageError: null });
-        }
-
-        if (!ref.current.analyticsConsent) {
-          const pendingId = await db.getInstallationId().catch(() => null);
+          const pendingId = !ref.current.analyticsConsent ? await db.getInstallationId().catch(() => null) : null;
           if (pendingId) {
             try {
               await forgetAnalyticsIdentity(credentials, pendingId);
@@ -380,7 +384,11 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
               update({ analyticsRemovalPending: true });
             }
           }
+          await flushPending(credentials);
+          const billing = await loadBillingStatus(credentials).catch(() => ({ ...DEFAULT_BILLING_STATUS }));
+          update({ billing, storageError: null });
         }
+
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Erreur inconnue';
         update({ storageError: 'Synchronisation toujours indisponible : ' + message });
