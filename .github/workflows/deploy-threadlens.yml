@@ -99,6 +99,7 @@ jobs:
               --data '{"url":"","platform":"web"}' \
               "$THREADLENS_STAGING_URL/api/metadata"
           )"
+          echo "Metadata API invalid-body probe => HTTP $metadata_status"
           case "$metadata_status" in
             400) echo "::notice title=Metadata API::Invalid payload rejected with HTTP 400." ;;
             429) echo "::notice title=Metadata API::Rate limiter active (HTTP 429); loopback SSRF refusal is covered by Worker tests." ;;
