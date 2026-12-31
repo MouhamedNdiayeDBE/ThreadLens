@@ -12,6 +12,7 @@ interface AuthContextValue {
   configured: boolean;
   ready: boolean;
   accountReady: boolean;
+  isRecoveringPassword: boolean;
   session: Session | null;
   user: User | null;
   account: ThreadLensAccount | null;
@@ -20,6 +21,7 @@ interface AuthContextValue {
   signUp(email: string, password: string): Promise<{ confirmationRequired: boolean }>;
   signIn(email: string, password: string): Promise<void>;
   sendPasswordReset(email: string): Promise<void>;
+  updatePassword(password: string): Promise<void>;
   signOut(): Promise<void>;
   updateAccount(patch: Partial<Pick<ThreadLensAccount, 'display_name' | 'onboarding_focus' | 'shelf_name' | 'onboarding_completed_at'>>): Promise<void>;
 }
@@ -31,6 +33,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [account, setAccount] = useState<ThreadLensAccount | null>(null);
   const [ready, setReady] = useState(!isSupabaseConfigured);
   const [accountReady, setAccountReady] = useState(!isSupabaseConfigured);
+  const [isRecoveringPassword, setIsRecoveringPassword] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -41,8 +44,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
 
     let active = true;
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, nextSession) => {
       if (!active) return;
+      if (event === 'PASSWORD_RECOVERY') setIsRecoveringPassword(true);
+      if (event === 'SIGNED_OUT') setIsRecoveringPassword(false);
       setSession(nextSession);
       if (!nextSession) {
         setAccount(null);
@@ -104,6 +109,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     configured: isSupabaseConfigured,
     ready,
     accountReady,
+    isRecoveringPassword,
     session,
     user: session?.user ?? null,
     account,
@@ -132,9 +138,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!supabase) throw new Error('Supabase n’est pas configuré.');
       const { error: authError } = await supabase.auth.resetPasswordForEmail(
         email.trim().toLowerCase(),
-        { redirectTo: window.location.origin + '/' },
+        { redirectTo: window.location.origin + '/#/reset-password' },
       );
       if (authError) throw authError;
+    },
+    async updatePassword(password) {
+      if (!supabase) throw new Error('Supabase n’est pas configuré.');
+      const { error: authError } = await supabase.auth.updateUser({ password });
+      if (authError) throw authError;
+      setIsRecoveringPassword(false);
     },
     async signOut() {
       if (!supabase) return;
@@ -142,13 +154,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (authError) throw authError;
       setSession(null);
       setAccount(null);
+      setIsRecoveringPassword(false);
     },
     async updateAccount(patch) {
       if (!session?.user) throw new Error('Connecte-toi pour modifier ton compte.');
       const updated = await updateThreadLensAccount(session.user.id, patch);
       setAccount(updated);
     },
-  }), [ready, accountReady, session, account, error]);
+  }), [ready, accountReady, isRecoveringPassword, session, account, error]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
