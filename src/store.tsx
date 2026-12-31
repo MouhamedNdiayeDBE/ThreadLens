@@ -30,6 +30,8 @@ import {
   type WorkspaceCredentials,
   type WorkspaceProfile,
   loadBillingStatus,
+  setWorkspaceInstallationId,
+  forgetAnalyticsIdentity,
 } from './services/workspace';
 
 interface State {
@@ -45,6 +47,8 @@ interface State {
   paywallDismissedUntil: number | null;
   plusInterestAt: number | null;
   billing: BillingStatus;
+  analyticsConsent: boolean;
+  analyticsRemovalPending: boolean;
 }
 
 export interface ImportSummary {
@@ -76,6 +80,7 @@ export interface Library extends State {
   dismissPaywall(): Promise<void>;
   expressPlusInterest(): Promise<void>;
   refreshBillingStatus(): Promise<void>;
+  setAnalyticsConsent(enabled: boolean): Promise<void>;
 }
 
 const MAX_HISTORY = 20;
@@ -126,6 +131,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     paywallDismissedUntil: null,
     plusInterestAt: null,
     billing: { ...DEFAULT_BILLING_STATUS },
+    analyticsConsent: false,
+    analyticsRemovalPending: false,
   });
   const ref = useRef(state);
   const credentialsRef = useRef<WorkspaceCredentials | null>(null);
@@ -225,14 +232,26 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         history: [] as SearchHistoryEntry[],
       };
       let localProfile: WorkspaceProfile | null = null;
+      let analyticsConsent = false;
+      let analyticsRemovalPending = false;
+      let pendingAnalyticsInstallationId: string | null = null;
       try {
         local = await db.loadAll();
+        analyticsConsent = await db.getAnalyticsConsent();
+        pendingAnalyticsInstallationId = await db.getInstallationId();
+        if (analyticsConsent) {
+          setWorkspaceInstallationId(await db.getOrCreateInstallationId());
+          pendingAnalyticsInstallationId = null;
+        } else {
+          setWorkspaceInstallationId(null);
+          analyticsRemovalPending = Boolean(pendingAnalyticsInstallationId);
+        }
         localProfile = await db.getWorkspaceProfile();
         pendingSyncRef.current = await db.getSyncQueue();
       } catch (error) {
         if (!cancelled) {
           const message = error instanceof Error ? error.message : 'Erreur inconnue';
-          commit({ ...ref.current, ready: true, storageError: 'Le cache local est indisponible : ' + message });
+          commit({ ...ref.current, ready: true, analyticsConsent, storageError: 'Le cache local est indisponible : ' + message });
         }
         return;
       }
@@ -248,6 +267,16 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
           await db.saveWorkspaceProfile(profile);
         }
         credentialsRef.current = credentials;
+
+        if (!analyticsConsent && pendingAnalyticsInstallationId) {
+          try {
+            await forgetAnalyticsIdentity(credentials, pendingAnalyticsInstallationId);
+            await db.clearInstallationId();
+            analyticsRemovalPending = false;
+          } catch {
+            // Analytics stop locally immediately; the server deletion is retried on the next online event.
+          }
+        }
 
         profile = await loadWorkspaceProfile(credentials);
         let billing: BillingStatus = { ...DEFAULT_BILLING_STATUS };
@@ -276,6 +305,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
             ...activeLibrary,
             ...profileFields(profile),
             billing,
+            analyticsConsent,
+            analyticsRemovalPending,
             ready: true,
             storageError: null,
           });
@@ -288,6 +319,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
           ...ref.current,
           ...local,
           ...profileFields(localProfile),
+          analyticsConsent,
+          analyticsRemovalPending,
           ready: true,
           storageError: 'Mode hors connexion : la copie locale reste accessible. Les changements en attente seront rejoués au retour du réseau. ' + message,
         });
@@ -312,6 +345,16 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
           credentials = created.credentials;
           credentialsRef.current = credentials;
           await db.saveWorkspaceCredentials(credentials);
+          const pendingId = !ref.current.analyticsConsent ? await db.getInstallationId().catch(() => null) : null;
+          if (pendingId) {
+            try {
+              await forgetAnalyticsIdentity(credentials, pendingId);
+              await db.clearInstallationId();
+              update({ analyticsRemovalPending: false });
+            } catch {
+              update({ analyticsRemovalPending: true });
+            }
+          }
           await replaceCloudLibrary(credentials, asCloudLibrary(ref.current));
           pendingSyncRef.current = { upsert: [], remove: [] };
           await db.saveSyncQueue(pendingSyncRef.current);
@@ -331,10 +374,21 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
           const billing = await loadBillingStatus(credentials).catch(() => ({ ...DEFAULT_BILLING_STATUS }));
           update({ ...profileFields(profile), billing, storageError: null });
         } else {
+          const pendingId = !ref.current.analyticsConsent ? await db.getInstallationId().catch(() => null) : null;
+          if (pendingId) {
+            try {
+              await forgetAnalyticsIdentity(credentials, pendingId);
+              await db.clearInstallationId();
+              update({ analyticsRemovalPending: false });
+            } catch {
+              update({ analyticsRemovalPending: true });
+            }
+          }
           await flushPending(credentials);
           const billing = await loadBillingStatus(credentials).catch(() => ({ ...DEFAULT_BILLING_STATUS }));
           update({ billing, storageError: null });
         }
+
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Erreur inconnue';
         update({ storageError: 'Synchronisation toujours indisponible : ' + message });
@@ -596,6 +650,46 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
             ? 'La bibliothèque distante a été vidée, mais le cache local n’a pas pu être nettoyé. Ferme les autres onglets puis réessaie. ' + localError
             : null,
         });
+      },
+
+      async setAnalyticsConsent(enabled) {
+        if (enabled === ref.current.analyticsConsent && (!enabled || !ref.current.analyticsRemovalPending)) return;
+        if (enabled) {
+          const credentials = credentialsRef.current;
+          const pendingId = await db.getInstallationId();
+          if (pendingId) {
+            if (!credentials) throw new Error('Connecte-toi à Internet pour terminer la suppression précédente avant de réactiver les statistiques.');
+            // Never reuse an identity after the user asked to opt out.
+            await forgetAnalyticsIdentity(credentials, pendingId);
+            await db.clearInstallationId();
+          }
+          const installationId = await db.getOrCreateInstallationId();
+          setWorkspaceInstallationId(installationId);
+          await db.saveAnalyticsConsent(true);
+          update({ analyticsConsent: true, analyticsRemovalPending: false });
+          if (credentials) {
+            // The first authenticated read registers the explicit opt-in installation.
+            await loadWorkspaceProfile(credentials).catch(() => undefined);
+          }
+          return;
+        }
+
+        const credentials = credentialsRef.current;
+        const installationId = await db.getInstallationId();
+        // Stop sending the analytics identity immediately, even while offline.
+        setWorkspaceInstallationId(null);
+        await db.saveAnalyticsConsent(false);
+        update({ analyticsConsent: false, analyticsRemovalPending: Boolean(installationId) });
+        if (installationId && credentials) {
+          try {
+            await forgetAnalyticsIdentity(credentials, installationId);
+            await db.clearInstallationId();
+            update({ analyticsRemovalPending: false });
+          } catch {
+            // The local opt-out is effective now; keep the ID only to retry server deletion later.
+            update({ analyticsRemovalPending: true });
+          }
+        }
       },
 
       async refreshBillingStatus() {

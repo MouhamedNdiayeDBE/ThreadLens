@@ -20,6 +20,7 @@ import { Library } from './views/Library';
 import { Settings } from './views/Settings';
 import { SearchView } from './views/SearchView';
 import { LandingPage } from './views/LandingPage';
+import { AdminMetrics } from './views/AdminMetrics';
 
 interface NavEntry {
   to: string;
@@ -298,9 +299,13 @@ function Shell() {
 
 function AppRoot() {
   const [showApp, setShowApp] = useState(() => Capacitor.isNativePlatform() || window.location.hash.startsWith('#/'));
+  const [showAdminMetrics, setShowAdminMetrics] = useState(() => window.location.hash.startsWith('#/internal/metrics'));
 
   useEffect(() => {
-    const syncRoute = () => setShowApp(Capacitor.isNativePlatform() || window.location.hash.startsWith('#/'));
+    const syncRoute = () => {
+      setShowAdminMetrics(window.location.hash.startsWith('#/internal/metrics'));
+      setShowApp(Capacitor.isNativePlatform() || window.location.hash.startsWith('#/'));
+    };
     window.addEventListener('hashchange', syncRoute);
     return () => window.removeEventListener('hashchange', syncRoute);
   }, []);
@@ -310,6 +315,8 @@ function AppRoot() {
     setShowApp(true);
   };
 
+  // Keep the owner metrics view outside LibraryProvider: opening it must not create a customer workspace.
+  if (showAdminMetrics) return <AdminMetrics />;
   if (!showApp) return <LandingPage onStart={enterApp} />;
 
   return (

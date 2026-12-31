@@ -164,6 +164,133 @@ function makeWorkspaceToken() {
   return Array.from(bytes, (part) => part.toString(16).padStart(2, '0')).join('');
 }
 
+const INSTALLATION_ID_PATTERN = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
+const ANALYTICS_RETENTION_MS = 400 * 24 * 60 * 60 * 1000;
+
+function installationIdFromRequest(request) {
+  const value = request.headers.get('x-threadlens-installation-id') || '';
+  return INSTALLATION_ID_PATTERN.test(value) ? value.toLowerCase() : null;
+}
+
+async function trackWorkspaceActivity(env, request, workspaceId) {
+  const installationId = installationIdFromRequest(request);
+  if (!installationId || !env.DB) return;
+  const now = Date.now();
+  const installationHash = await sha256Hex(installationId);
+  const activityDate = new Date(now).toISOString().slice(0, 10);
+  await env.DB.batch([
+    env.DB.prepare(
+      'INSERT INTO analytics_installations (installation_hash, first_seen_at, last_seen_at) VALUES (?, ?, ?) ON CONFLICT(installation_hash) DO UPDATE SET last_seen_at = excluded.last_seen_at',
+    ).bind(installationHash, now, now),
+    env.DB.prepare(
+      'INSERT INTO workspace_installations (workspace_id, installation_hash, first_seen_at, last_seen_at) VALUES (?, ?, ?, ?) ON CONFLICT(workspace_id, installation_hash) DO UPDATE SET last_seen_at = excluded.last_seen_at',
+    ).bind(workspaceId, installationHash, now, now),
+    env.DB.prepare(
+      'INSERT INTO workspace_activity_daily (workspace_id, installation_hash, activity_date, first_seen_at, last_seen_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(workspace_id, installation_hash, activity_date) DO UPDATE SET last_seen_at = excluded.last_seen_at',
+    ).bind(workspaceId, installationHash, activityDate, now, now),
+  ]);
+  await cleanupExpiredAnalyticsIfDue(env).catch(() => undefined);
+}
+
+async function forgetInstallationAnalytics(env, request) {
+  const installationId = installationIdFromRequest(request);
+  if (!installationId) {
+    throw Object.assign(new Error('Identifiant d’installation manquant ou invalide.'), { statusCode: 400 });
+  }
+  const installationHash = await sha256Hex(installationId);
+  await env.DB.prepare(
+    'DELETE FROM analytics_installations WHERE installation_hash = ?',
+  ).bind(installationHash).run();
+}
+
+function secretMatches(expected, supplied) {
+  if (typeof expected !== 'string' || typeof supplied !== 'string' || expected.length < 32 || expected.length !== supplied.length) return false;
+  let difference = 0;
+  for (let index = 0; index < expected.length; index++) {
+    difference |= expected.charCodeAt(index) ^ supplied.charCodeAt(index);
+  }
+  return difference === 0;
+}
+
+async function handleAdminMetrics(request, env, origin) {
+  if (origin && !ALLOWED_ORIGINS.has(origin)) return jsonResponse({ error: 'Origine non autorisée.' }, 403, origin);
+  if (request.method !== 'GET') return jsonResponse({ error: 'Méthode non autorisée.' }, 405, origin);
+  if (!env.THREADLENS_ANALYTICS_ADMIN_TOKEN) return jsonResponse({ error: 'Endpoint introuvable.' }, 404, origin);
+  const supplied = (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
+  if (!secretMatches(env.THREADLENS_ANALYTICS_ADMIN_TOKEN, supplied)) {
+    return jsonResponse({ error: 'Accès administrateur refusé.' }, 401, origin);
+  }
+  if (!env.DB) return jsonResponse({ error: 'La base de données ThreadLens n’est pas configurée.' }, 503, origin);
+
+  try {
+    await cleanupExpiredAnalyticsIfDue(env).catch(() => undefined);
+    const now = Date.now();
+    const [gross, onboarded, activatedWorkspaces, untracked, tracked, activatedInstallations,
+      active24h, active7d, active30d, payingWorkspaces, payingInstallations] = await Promise.all([
+      env.DB.prepare('SELECT COUNT(*) AS total FROM workspaces').first(),
+      env.DB.prepare('SELECT COUNT(*) AS total FROM workspaces WHERE onboarding_completed_at IS NOT NULL').first(),
+      env.DB.prepare('SELECT COUNT(*) AS total FROM workspaces WHERE onboarding_completed_at IS NOT NULL AND first_item_saved_at IS NOT NULL').first(),
+      env.DB.prepare('SELECT COUNT(*) AS total FROM workspaces w WHERE NOT EXISTS (SELECT 1 FROM workspace_installations wi WHERE wi.workspace_id = w.id)').first(),
+      env.DB.prepare('SELECT COUNT(DISTINCT installation_hash) AS total FROM workspace_installations').first(),
+      env.DB.prepare("SELECT COUNT(DISTINCT wi.installation_hash) AS total FROM workspace_installations wi INNER JOIN workspaces w ON w.id = wi.workspace_id WHERE w.onboarding_completed_at IS NOT NULL AND w.first_item_saved_at IS NOT NULL").first(),
+      env.DB.prepare('SELECT COUNT(DISTINCT installation_hash) AS total FROM workspace_activity_daily WHERE last_seen_at >= ?').bind(now - 24 * 60 * 60 * 1000).first(),
+      env.DB.prepare('SELECT COUNT(DISTINCT installation_hash) AS total FROM workspace_activity_daily WHERE last_seen_at >= ?').bind(now - 7 * 24 * 60 * 60 * 1000).first(),
+      env.DB.prepare('SELECT COUNT(DISTINCT installation_hash) AS total FROM workspace_activity_daily WHERE last_seen_at >= ?').bind(now - 30 * 24 * 60 * 60 * 1000).first(),
+      env.DB.prepare("SELECT COUNT(DISTINCT workspace_id) AS total FROM (SELECT workspace_id FROM workspace_entitlements WHERE status = 'ACTIVE' AND expires_at_ms > ? UNION SELECT workspace_id FROM workspace_subscriptions WHERE subscription_state IN ('ACTIVE', 'SUBSCRIPTION_STATE_ACTIVE') AND expires_at_ms > ?)").bind(now, now).first(),
+      env.DB.prepare("SELECT COUNT(DISTINCT wi.installation_hash) AS total FROM workspace_installations wi WHERE wi.workspace_id IN (SELECT workspace_id FROM workspace_entitlements WHERE status = 'ACTIVE' AND expires_at_ms > ? UNION SELECT workspace_id FROM workspace_subscriptions WHERE subscription_state IN ('ACTIVE', 'SUBSCRIPTION_STATE_ACTIVE') AND expires_at_ms > ?)").bind(now, now).first(),
+    ]);
+
+    const number = (row) => Number(row?.total || 0);
+    return jsonResponse({
+      generatedAt: new Date(now).toISOString(),
+      definitions: {
+        installation: 'Identité aléatoire de première partie, conservée dans IndexedDB après consentement ; son SHA-256 uniquement est conservé côté serveur. Elle représente une installation, pas une personne garantie.',
+        activation: 'Un espace est activé lorsque son onboarding est terminé et qu’au moins un premier lien a été sauvegardé. Les installations activées sont les identités consentantes liées à un espace activé.',
+        activity: 'Actif = au moins une requête authentifiée sur un espace dans la fenêtre glissante indiquée. Seules les installations ayant accepté les statistiques sont comptées.',
+        paid: 'Espaces avec un droit SasPay ou Google Play confirmé, actif et non expiré. Les checkouts en attente et paiements non vérifiés sont exclus.',
+        verifiedPeople: 'Le nombre exact de personnes n’est pas mesurable sans une identité volontaire commune (compte ou passkey). Aucun rapprochement par IP ou empreinte d’appareil n’est utilisé.',
+      },
+      workspaces: {
+        gross: number(gross),
+        onboarded: number(onboarded),
+        activated: number(activatedWorkspaces),
+        untracked: number(untracked),
+      },
+      identities: {
+        trackedInstallations: number(tracked),
+        activatedInstallations: number(activatedInstallations),
+        verifiedPeople: null,
+      },
+      activeUsers: {
+        last24Hours: number(active24h),
+        last7Days: number(active7d),
+        last30Days: number(active30d),
+      },
+      paying: {
+        activeWorkspaces: number(payingWorkspaces),
+        linkedInstallations: number(payingInstallations),
+      },
+    }, 200, origin);
+  } catch {
+    return jsonResponse({ error: 'Les métriques ne sont pas disponibles. Vérifie que la migration analytics est appliquée.' }, 503, origin);
+  }
+}
+
+async function cleanupExpiredAnalyticsIfDue(env) {
+  if (!env.DB) return;
+  const now = Date.now();
+  const claim = await env.DB.prepare(
+    "UPDATE analytics_maintenance SET last_run_at = ? WHERE maintenance_key = 'retention' AND last_run_at < ?",
+  ).bind(now, now - 24 * 60 * 60 * 1000).run();
+  if (Number(claim?.meta?.changes || 0) < 1) return;
+  const cutoff = now - ANALYTICS_RETENTION_MS;
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM workspace_activity_daily WHERE last_seen_at < ?').bind(cutoff),
+    env.DB.prepare('DELETE FROM workspace_installations WHERE last_seen_at < ?').bind(cutoff),
+    env.DB.prepare('DELETE FROM analytics_installations WHERE last_seen_at < ?').bind(cutoff),
+  ]);
+}
+
 async function readWorkspaceJson(request) {
   const contentType = String(request.headers.get('content-type') || '').split(';', 1)[0].trim().toLowerCase();
   if (contentType !== 'application/json') {
@@ -347,17 +474,31 @@ async function handleWorkspaceApi(request, env, origin, pathname) {
         const row = await env.DB.prepare(
           'SELECT id, created_at, onboarding_completed_at, onboarding_focus, paywall_dismissed_until, plus_interest_at, library_migrated_at FROM workspaces WHERE id = ?',
         ).bind(id).first();
+        await trackWorkspaceActivity(env, request, id).catch(() => undefined);
         return jsonResponse({ credentials: { id, token }, profile: workspaceProfile(row) }, 201, origin);
       }
 
       const token = typeof body.token === 'string' ? body.token.toLowerCase() : '';
       const row = await getWorkspaceByToken(env, token);
       if (!row) return jsonResponse({ error: 'Clé de bibliothèque invalide.' }, 401, origin);
+      await trackWorkspaceActivity(env, request, row.id).catch(() => undefined);
       return jsonResponse({ credentials: { id: row.id, token }, profile: workspaceProfile(row) }, 200, origin);
     }
 
     const workspace = await authenticateWorkspace(request, env);
     if (!workspace) return jsonResponse({ error: 'Clé de bibliothèque manquante ou invalide.' }, 401, origin);
+
+    if (pathname === '/api/analytics/consent' && request.method === 'DELETE') {
+      try {
+        await forgetInstallationAnalytics(env, request);
+        return jsonResponse({ ok: true }, 200, origin);
+      } catch (error) {
+        const status = Number.isInteger(error?.statusCode) ? error.statusCode : 500;
+        return jsonResponse({ error: status >= 500 ? 'Suppression de la mesure impossible pour le moment.' : error.message }, status, origin);
+      }
+    }
+
+    await trackWorkspaceActivity(env, request, workspace.id).catch(() => undefined);
 
     if (pathname.startsWith('/api/billing/')) {
       return handleSasPayApi({ request, env, origin, pathname, workspace, jsonResponse, readWorkspaceJson });
@@ -447,6 +588,11 @@ async function handleWorkspaceApi(request, env, origin, pathname) {
         }, 409, origin);
       }
       await writeRecords(env, workspace.id, upserts, removals);
+      if (upserts.some((record) => record.type === 'item')) {
+        const now = Date.now();
+        await env.DB.prepare('UPDATE workspaces SET first_item_saved_at = ? WHERE id = ? AND first_item_saved_at IS NULL')
+          .bind(now, workspace.id).run();
+      }
       return jsonResponse({ ok: true, saved: upserts.length, removed: removals.length }, 200, origin);
     }
 
@@ -496,7 +642,13 @@ async function handleWorkspaceApi(request, env, origin, pathname) {
         ).bind(workspace.id, record.type, record.id, record.payload, Date.now())),
       ];
       await env.DB.batch(statements);
-      await env.DB.prepare('UPDATE workspaces SET updated_at = ?, library_migrated_at = COALESCE(library_migrated_at, ?) WHERE id = ?').bind(Date.now(), Date.now(), workspace.id).run();
+      const replacedAt = Date.now();
+      await env.DB.prepare('UPDATE workspaces SET updated_at = ?, library_migrated_at = COALESCE(library_migrated_at, ?) WHERE id = ?')
+        .bind(replacedAt, replacedAt, workspace.id).run();
+      if (incomingUsage.items > 0) {
+        await env.DB.prepare('UPDATE workspaces SET first_item_saved_at = ? WHERE id = ? AND first_item_saved_at IS NULL')
+          .bind(replacedAt, workspace.id).run();
+      }
       return jsonResponse({ ok: true, saved: records.length }, 200, origin);
     }
 
@@ -577,7 +729,8 @@ export async function fetchHandler(request, env) {
       : jsonResponse({ status: 'ok', service: 'threadlens', version: VERSION }, 200);
   }
   if (url.pathname === '/api/metadata') return handleMetadata(request, env, origin);
-  if (url.pathname.startsWith('/api/workspace') || url.pathname.startsWith('/api/library') || url.pathname.startsWith('/api/billing')) {
+  if (url.pathname === '/api/admin/metrics') return handleAdminMetrics(request, env, origin);
+  if (url.pathname.startsWith('/api/workspace') || url.pathname.startsWith('/api/library') || url.pathname.startsWith('/api/billing') || url.pathname === '/api/analytics/consent') {
     return handleWorkspaceApi(request, env, origin, url.pathname);
   }
   if (url.pathname.startsWith('/api/')) return jsonResponse({ error: 'Endpoint introuvable.' }, 404, origin);

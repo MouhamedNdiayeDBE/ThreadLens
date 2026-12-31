@@ -33,13 +33,22 @@ export interface CloudRecord {
 
 const API_BASE = (import.meta.env.VITE_METADATA_API_BASE_URL || '').replace(/\/+$/, '');
 
+let workspaceInstallationId: string | null = null;
+
+/** Configure uniquement un identifiant aléatoire de première partie après consentement. */
+export function setWorkspaceInstallationId(value: string | null): void {
+  workspaceInstallationId = value;
+}
+
 async function request<T>(
   path: string,
-  options: { method?: 'GET' | 'POST' | 'PATCH' | 'DELETE'; credentials?: WorkspaceCredentials; body?: unknown } = {},
+  options: { method?: 'GET' | 'POST' | 'PATCH' | 'DELETE'; credentials?: WorkspaceCredentials; body?: unknown; installationId?: string | null } = {},
 ): Promise<T> {
   const headers = new Headers();
   if (options.body !== undefined) headers.set('content-type', 'application/json');
   if (options.credentials?.token) headers.set('authorization', 'Bearer ' + options.credentials.token);
+  const installationId = options.installationId === undefined ? workspaceInstallationId : options.installationId;
+  if (installationId) headers.set('x-threadlens-installation-id', installationId);
 
   let response: Response;
   try {
@@ -146,4 +155,9 @@ export function recordsForLibrary(library: CloudLibrary): CloudRecord[] {
     { type: 'settings', id: 'settings', data: library.settings },
     { type: 'history', id: 'history', data: library.history },
   ];
+}
+
+/** Efface côté serveur toute la mesure associée à cette installation consentante. */
+export async function forgetAnalyticsIdentity(credentials: WorkspaceCredentials, installationId: string): Promise<void> {
+  await request('/api/analytics/consent', { method: 'DELETE', credentials, installationId });
 }
