@@ -98,8 +98,27 @@ async function handleMetadata(request, env, origin) {
   const contentType = String(request.headers.get('content-type') || '').split(';', 1)[0].trim().toLowerCase();
   if (contentType !== 'application/json') return jsonResponse({ error: 'Le corps doit être au format JSON.' }, 415, origin);
 
-  // A Cloudflare Rate Limiting binding is required in production. The binding's
-  // counters are approximate and scoped to each Cloudflare location.
+  // Cheap request validation happens before consuming a rate-limit token.
+  // Only user-initiated upstream extraction requests count against the quota.
+  let body;
+  try {
+    const text = await readLimitedBody(request);
+    try { body = JSON.parse(text); }
+    catch { return jsonResponse({ error: 'Le JSON envoyé est invalide.' }, 400, origin); }
+  } catch (error) {
+    const status = Number.isInteger(error?.statusCode) ? error.statusCode : 400;
+    return jsonResponse({ error: status >= 500 ? 'Lecture de la requête impossible.' : error.message }, status, origin);
+  }
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return jsonResponse({ error: 'Corps de requête invalide.' }, 400, origin);
+  }
+  const target = typeof body.url === 'string' ? body.url.trim() : '';
+  const platform = typeof body.platform === 'string' ? body.platform : 'web';
+  if (!target || target.length > 2_048 || /[\u0000-\u001f<>]/.test(target)) {
+    return jsonResponse({ error: 'Adresse manquante, invalide ou trop longue.' }, 400, origin);
+  }
+
+  // A Cloudflare Rate Limiting binding is required before any outbound request.
   if (!env.METADATA_LIMITER) return jsonResponse({ error: 'Service temporairement indisponible.' }, 503, origin);
   try {
     const clientIp = request.headers.get('cf-connecting-ip') || 'unknown-client';
@@ -110,18 +129,6 @@ async function handleMetadata(request, env, origin) {
   }
 
   try {
-    const text = await readLimitedBody(request);
-    let body;
-    try { body = JSON.parse(text); }
-    catch { return jsonResponse({ error: 'Le JSON envoyé est invalide.' }, 400, origin); }
-    if (!body || typeof body !== 'object' || Array.isArray(body)) {
-      return jsonResponse({ error: 'Corps de requête invalide.' }, 400, origin);
-    }
-    const target = typeof body.url === 'string' ? body.url.trim() : '';
-    const platform = typeof body.platform === 'string' ? body.platform : 'web';
-    if (!target || target.length > 2_048 || /[\u0000-\u001f<>]/.test(target)) {
-      return jsonResponse({ error: 'Adresse manquante, invalide ou trop longue.' }, 400, origin);
-    }
     const metadata = await extractPageMetadata(target, platform);
     return jsonResponse(metadata, 200, origin);
   } catch (error) {
@@ -130,7 +137,6 @@ async function handleMetadata(request, env, origin) {
     return jsonResponse({ error: message }, status, origin);
   }
 }
-
 
 const WORKSPACE_BODY_LIMIT = 8_388_608;
 const RECORD_TYPES = new Set(['item', 'collection', 'relation', 'settings', 'history']);
@@ -824,6 +830,7 @@ export async function fetchHandler(request, env) {
       return jsonResponse({ status: 'method_not_allowed' }, 405);
     }
     if (!env.DB) return jsonResponse({ status: 'not_ready', service: 'threadlens', reason: 'database_unavailable' }, 503);
+    if (!env.METADATA_LIMITER) return jsonResponse({ status: 'not_ready', service: 'threadlens', reason: 'metadata_limiter_unavailable' }, 503);
     try {
       await env.DB.prepare('SELECT first_item_saved_at, supabase_user_id FROM workspaces LIMIT 0').all();
       await env.DB.prepare('SELECT installation_hash FROM analytics_installations LIMIT 0').all();
