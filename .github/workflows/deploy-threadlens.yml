@@ -10,7 +10,7 @@ permissions:
 
 concurrency:
   group: threadlens-staging-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 env:
   CLOUDFLARE_ACCOUNT_ID: d7fdb76575ab4fbc507cfd4d0e7859e9
