@@ -189,6 +189,7 @@ async function trackWorkspaceActivity(env, request, workspaceId) {
       'INSERT INTO workspace_activity_daily (workspace_id, installation_hash, activity_date, first_seen_at, last_seen_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(workspace_id, installation_hash, activity_date) DO UPDATE SET last_seen_at = excluded.last_seen_at',
     ).bind(workspaceId, installationHash, activityDate, now, now),
   ]);
+  await cleanupExpiredAnalyticsIfDue(env).catch(() => undefined);
 }
 
 async function forgetInstallationAnalytics(env, request) {
@@ -222,6 +223,7 @@ async function handleAdminMetrics(request, env, origin) {
   if (!env.DB) return jsonResponse({ error: 'La base de données ThreadLens n’est pas configurée.' }, 503, origin);
 
   try {
+    await cleanupExpiredAnalyticsIfDue(env).catch(() => undefined);
     const now = Date.now();
     const [gross, onboarded, activatedWorkspaces, untracked, tracked, activatedInstallations,
       active24h, active7d, active30d, payingWorkspaces, payingInstallations] = await Promise.all([
@@ -274,16 +276,19 @@ async function handleAdminMetrics(request, env, origin) {
   }
 }
 
-function scheduledHandler(_controller, env, context) {
+async function cleanupExpiredAnalyticsIfDue(env) {
   if (!env.DB) return;
-  const cutoff = Date.now() - ANALYTICS_RETENTION_MS;
-  const cleanup = env.DB.batch([
+  const now = Date.now();
+  const claim = await env.DB.prepare(
+    "UPDATE analytics_maintenance SET last_run_at = ? WHERE maintenance_key = 'retention' AND last_run_at < ?",
+  ).bind(now, now - 24 * 60 * 60 * 1000).run();
+  if (Number(claim?.meta?.changes || 0) < 1) return;
+  const cutoff = now - ANALYTICS_RETENTION_MS;
+  await env.DB.batch([
     env.DB.prepare('DELETE FROM workspace_activity_daily WHERE last_seen_at < ?').bind(cutoff),
     env.DB.prepare('DELETE FROM workspace_installations WHERE last_seen_at < ?').bind(cutoff),
     env.DB.prepare('DELETE FROM analytics_installations WHERE last_seen_at < ?').bind(cutoff),
   ]);
-  if (context?.waitUntil) context.waitUntil(cleanup);
-  return cleanup;
 }
 
 async function readWorkspaceJson(request) {
@@ -747,4 +752,4 @@ export async function fetchHandler(request, env) {
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers: assetHeaders(response, url.pathname) });
 }
 
-export default { fetch: fetchHandler, scheduled: scheduledHandler };
+export default { fetch: fetchHandler };
