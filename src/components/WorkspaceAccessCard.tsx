@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Icon } from './Icon';
 import * as db from '../storage/db';
+import { useAuth } from './AuthProvider';
 import {
   accessWorkspace,
   loadCloudLibrary,
@@ -9,6 +10,7 @@ import {
 } from '../services/workspace';
 
 export function WorkspaceAccessCard() {
+  const auth = useAuth();
   const [credentials, setCredentials] = useState<WorkspaceCredentials | null>(null);
   const [revealed, setRevealed] = useState(false);
   const [tokenInput, setTokenInput] = useState('');
@@ -51,6 +53,7 @@ export function WorkspaceAccessCard() {
     try {
       const result = await accessWorkspace(token);
       await db.saveWorkspaceCredentials(result.credentials);
+      if (auth.user && auth.configured) await db.saveWorkspaceSupabaseUserId(auth.user.id);
       await db.saveSyncQueue({ upsert: [], remove: [] });
       const [profile, library] = await Promise.all([
         loadWorkspaceProfile(result.credentials),
@@ -82,7 +85,13 @@ export function WorkspaceAccessCard() {
           <strong>Clé privée de bibliothèque</strong>
           <span>Stockée dans IndexedDB, jamais dans localStorage.</span>
         </div>
-        {credentials ? (
+        {auth.configured && auth.user ? (
+          <div className="workspace-account-bound">
+            <span><Icon name="shield-check" size={16}/> Compte connecté</span>
+            <strong>{auth.user.email}</strong>
+            <small>Cette bibliothèque est liée à ton identité vérifiée. Connecte-toi avec le même compte sur tes autres appareils.</small>
+          </div>
+        ) : credentials?.token ? (
           <>
             <div className="workspace-key-value">
               <code>{revealed ? credentials.token : '•'.repeat(28) + '••••'}</code>
