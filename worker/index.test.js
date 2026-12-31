@@ -67,6 +67,9 @@ function createWorkspaceDb() {
         if (sql.includes('FROM workspaces WHERE token_hash = ?')) {
           return [...workspaces.values()].find((row) => row.token_hash === params[0]) ?? null;
         }
+        if (sql.includes('FROM workspaces WHERE supabase_user_id = ?')) {
+          return [...workspaces.values()].find((row) => row.supabase_user_id === params[0]) ?? null;
+        }
         if (sql.includes('FROM workspaces WHERE id = ?')) return workspaces.get(params[0]) ?? null;
         if (sql.includes('FROM workspace_entitlements WHERE workspace_id = ?')) return entitlements.get(params[0]) ?? null;
         if (sql.includes('FROM workspace_payments WHERE workspace_id = ?')) return [...payments.values()].find((row) => row.workspace_id === params[0]) ?? null;
@@ -123,8 +126,17 @@ function createWorkspaceDb() {
           return { success: true };
         }
         if (sql.startsWith('INSERT INTO workspaces')) {
-          const [id, token_hash, created_at, updated_at] = params;
-          workspaces.set(id, { id, token_hash, created_at, updated_at, onboarding_completed_at: null, onboarding_focus: null, paywall_dismissed_until: null, plus_interest_at: null, library_migrated_at: null, first_item_saved_at: null });
+          const [id, token_hash, created_at, updated_at, supabase_user_id] = params;
+          workspaces.set(id, { id, token_hash, created_at, updated_at, supabase_user_id: supabase_user_id ?? null, onboarding_completed_at: null, onboarding_focus: null, paywall_dismissed_until: null, plus_interest_at: null, library_migrated_at: null, first_item_saved_at: null });
+          return { success: true };
+        }
+        if (sql.includes('SET supabase_user_id = ?')) {
+          const [supabase_user_id, updated_at, workspace_id] = params;
+          const row = workspaces.get(workspace_id);
+          if (row) {
+            row.supabase_user_id = supabase_user_id;
+            row.updated_at = updated_at;
+          }
           return { success: true };
         }
         if (sql.startsWith('UPDATE workspaces SET ')) {
@@ -720,4 +732,84 @@ test('does not collect analytics until an installation identifier is sent and hi
 
   const hidden = await fetchHandler(new Request(origin + '/api/admin/metrics'), env);
   assert.equal(hidden.status, 404);
+});
+
+
+test('binds D1 workspaces to verified Supabase users and rejects cross-account access', async () => {
+  const env = createEnv();
+  env.DB = createWorkspaceDb();
+  env.SUPABASE_URL = 'https://threadlens-test.supabase.co';
+  env.SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_test';
+  const originalFetch = globalThis.fetch;
+  const firstUser = '11111111-1111-4111-8111-111111111111';
+  const secondUser = '22222222-2222-4222-8222-222222222222';
+  globalThis.fetch = async (input, init) => {
+    const url = String(input);
+    if (url !== env.SUPABASE_URL + '/auth/v1/user') return originalFetch(input, init);
+    const authorization = new Headers(init?.headers).get('authorization') || '';
+    const token = authorization.replace(/^Bearer /, '');
+    const id = token === 'second.header.signature' ? secondUser
+      : token === 'first.header.signature' ? firstUser : null;
+    return id
+      ? new Response(JSON.stringify({ id }), { status: 200, headers: { 'content-type': 'application/json' } })
+      : new Response(JSON.stringify({ message: 'invalid token' }), { status: 401, headers: { 'content-type': 'application/json' } });
+  };
+
+  try {
+    const origin = 'https://threadlens.scholasync.com';
+    const headers = { origin, 'content-type': 'application/json' };
+
+    const legacyResponse = await fetchHandler(new Request(origin + '/api/workspace/create', {
+      method: 'POST', headers, body: '{}',
+    }), env);
+    assert.equal(legacyResponse.status, 201);
+    const legacy = await legacyResponse.json();
+
+    const linkedResponse = await fetchHandler(new Request(origin + '/api/workspace/link', {
+      method: 'POST',
+      headers: { ...headers, authorization: 'Bearer first.header.signature' },
+      body: JSON.stringify({ legacyToken: legacy.credentials.token }),
+    }), env);
+    assert.equal(linkedResponse.status, 200);
+    const linked = await linkedResponse.json();
+    assert.equal(linked.credentials.id, legacy.credentials.id);
+    assert.equal(linked.credentials.token, '');
+    assert.equal(env.DB.inspect.workspaces.get(legacy.credentials.id).supabase_user_id, firstUser);
+
+    const libraryWrite = await fetchHandler(new Request(origin + '/api/library/sync', {
+      method: 'POST',
+      headers: { ...headers, authorization: 'Bearer first.header.signature' },
+      body: JSON.stringify({
+        upsert: [{ type: 'item', id: 'private-link', data: { id: 'private-link', title: 'Private' } }],
+        remove: [],
+      }),
+    }), env);
+    assert.equal(libraryWrite.status, 200);
+
+    const crossAccount = await fetchHandler(new Request(origin + '/api/workspace/link', {
+      method: 'POST',
+      headers: { ...headers, authorization: 'Bearer second.header.signature' },
+      body: JSON.stringify({ legacyToken: legacy.credentials.token }),
+    }), env);
+    assert.equal(crossAccount.status, 409);
+
+    const otherWorkspace = await fetchHandler(new Request(origin + '/api/workspace/create', {
+      method: 'POST',
+      headers: { ...headers, authorization: 'Bearer second.header.signature' },
+      body: '{}',
+    }), env);
+    assert.equal(otherWorkspace.status, 200);
+    const other = await otherWorkspace.json();
+    assert.notEqual(other.credentials.id, legacy.credentials.id);
+    assert.equal(env.DB.inspect.workspaces.get(other.credentials.id).supabase_user_id, secondUser);
+
+    const invalidToken = await fetchHandler(new Request(origin + '/api/workspace/create', {
+      method: 'POST',
+      headers: { ...headers, authorization: 'Bearer invalid.header.signature' },
+      body: '{}',
+    }), env);
+    assert.equal(invalidToken.status, 201);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
