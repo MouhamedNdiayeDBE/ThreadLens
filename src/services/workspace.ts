@@ -42,12 +42,12 @@ export function setWorkspaceInstallationId(value: string | null): void {
 
 async function request<T>(
   path: string,
-  options: { method?: 'GET' | 'POST' | 'PATCH' | 'DELETE'; credentials?: WorkspaceCredentials; body?: unknown } = {},
+  options: { method?: 'GET' | 'POST' | 'PATCH' | 'DELETE'; credentials?: WorkspaceCredentials; body?: unknown; installationId?: string | null } = {},
 ): Promise<T> {
   const headers = new Headers();
   if (options.body !== undefined) headers.set('content-type', 'application/json');
   if (options.credentials?.token) headers.set('authorization', 'Bearer ' + options.credentials.token);
-  if (workspaceInstallationId) headers.set('x-threadlens-installation-id', workspaceInstallationId);
+  const installationId = options.installationId === undefined ? workspaceInstallationId : options.installationId;\n  if (installationId) headers.set('x-threadlens-installation-id', installationId);
 
   let response: Response;
   try {
@@ -157,6 +157,6 @@ export function recordsForLibrary(library: CloudLibrary): CloudRecord[] {
 }
 
 /** Efface côté serveur toute la mesure associée à cette installation consentante. */
-export async function forgetAnalyticsIdentity(credentials: WorkspaceCredentials): Promise<void> {
-  await request('/api/analytics/consent', { method: 'DELETE', credentials });
+export async function forgetAnalyticsIdentity(credentials: WorkspaceCredentials, installationId: string): Promise<void> {
+  await request('/api/analytics/consent', { method: 'DELETE', credentials, installationId });
 }
