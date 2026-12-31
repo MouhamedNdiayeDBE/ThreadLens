@@ -21,7 +21,7 @@
     <a class="legal-brand" href="/" aria-label="Retour à ThreadLens"><img src="/assets/threadlens-logo-option-2-024.png" alt="ThreadLens"></a>
     <p class="eyebrow">CONFIDENTIALITÉ</p>
     <h1>Politique de confidentialité</h1>
-    <p class="updated">Version 1.3 · 29 décembre 2026</p>
+    <p class="updated">Version 1.4 · 31 décembre 2026</p>
 
     <p>ThreadLens est une bibliothèque personnelle de liens. Cette politique décrit les données utilisées par l’application web et Android.</p>
 
@@ -50,8 +50,10 @@
     <p>Un paiement confirmé ouvre 30 jours d’accès à la formule achetée. Le renouvellement est manuel : aucun prélèvement automatique ni abonnement à débit récurrent n’est activé par ThreadLens. L’accès payant n’est accordé qu’après vérification serveur du statut de la session, de la transaction, du montant et de la devise auprès de SasPay. Le retour du navigateur depuis la page de paiement ne suffit jamais à activer une formule.</p>
     <p>À l’expiration, l’espace revient aux limites du plan Gratuit. Les contenus déjà enregistrés ne sont pas supprimés : ils restent consultables, modifiables et exportables, mais les nouvelles créations au-delà des limites gratuites sont bloquées. Les paiements SasPay ne sont pas proposés depuis l’application Android ; cette politique évite de contourner les règles de facturation applicables aux applications distribuées par Google Play.</p>
 
-    <h2>8. Publicité, suivi et compte</h2>
-    <p>Cette version n’intègre pas de publicité, de profilage publicitaire, d’analytics tiers ni de SDK de suivi. Aucun compte e-mail ou numéro de téléphone n’est demandé. L’accès repose sur une clé privée de bibliothèque ; sa perte signifie que vous ne pourrez plus retrouver l’espace à moins qu’un appareil associé reste accessible.</p>
+    <h2>8. Statistiques d’usage facultatives, publicité et identité</h2>
+    <p>ThreadLens n’intègre pas de publicité, de profilage publicitaire, d’analytics tiers ni de SDK publicitaire. Les statistiques d’usage de première partie sont désactivées par défaut et ne démarrent qu’après activation explicite dans Paramètres → Confidentialité. Si elles sont activées, l’application crée un UUID aléatoire propre à cette installation et le transmet au serveur dans un en-tête HTTPS. Le serveur conserve uniquement son empreinte SHA-256, associée à des horodatages et à des agrégats quotidiens d’activité. Cette mesure ne collecte pas les URL, titres, notes, tags, recherches, e-mails, noms, numéros, adresses IP, identifiants publicitaires ou empreintes du navigateur.</p>
+    <p>Ces identifiants sont pseudonymes et décrivent des installations, pas des personnes vérifiées. Une même personne utilisant plusieurs appareils ou navigateurs peut être comptée plusieurs fois ; des personnes partageant un appareil peuvent être regroupées. ThreadLens ne prétend donc pas connaître le nombre exact de personnes uniques sans compte ou passkey commun. Les activités et installations inactives sont supprimées après 400 jours au maximum par le nettoyage programmé. Vous pouvez désactiver la mesure à tout moment dans Paramètres ; l’application demande alors au serveur de supprimer les associations et historiques liés à cette installation, sans supprimer la bibliothèque ni les informations de paiement. Si l’appareil est hors ligne, la désactivation n’est confirmée qu’après réception de la demande par le serveur.</p>
+    <p>Aucun compte e-mail ou numéro de téléphone n’est requis. L’accès à la bibliothèque repose toujours sur une clé privée ; sa perte signifie que vous ne pourrez plus retrouver l’espace à moins qu’un appareil associé reste accessible.</p>
 
     <h2>9. Contact</h2>
     <p>Pour toute question relative à la confidentialité, écrivez à <a href="mailto:contact@scholasync.com?subject=ThreadLens%20-%20Confidentialit%C3%A9">contact@scholasync.com</a>.</p>
