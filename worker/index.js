@@ -816,6 +816,21 @@ export async function fetchHandler(request, env) {
       : indexingResponse(request, SITEMAP_XML, 'application/xml; charset=utf-8');
   }
 
+  if (url.pathname === '/readyz') {
+    if (request.method !== 'GET' && request.method !== 'HEAD') {
+      return jsonResponse({ status: 'method_not_allowed' }, 405);
+    }
+    if (!env.DB) return jsonResponse({ status: 'not_ready', service: 'threadlens', reason: 'database_unavailable' }, 503);
+    try {
+      await env.DB.prepare('SELECT first_item_saved_at, supabase_user_id FROM workspaces LIMIT 0').all();
+      await env.DB.prepare('SELECT installation_hash FROM analytics_installations LIMIT 0').all();
+      await env.DB.prepare('SELECT last_seen_at FROM workspace_activity_daily LIMIT 0').all();
+      return jsonResponse({ status: 'ready', service: 'threadlens', schema: 5 }, 200);
+    } catch {
+      return jsonResponse({ status: 'not_ready', service: 'threadlens', reason: 'schema_mismatch' }, 503);
+    }
+  }
+
   if (url.pathname === '/healthz') {
     if (request.method !== 'GET' && request.method !== 'HEAD') {
       return jsonResponse({ status: 'method_not_allowed' }, 405);
