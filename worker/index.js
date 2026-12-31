@@ -274,14 +274,16 @@ async function handleAdminMetrics(request, env, origin) {
   }
 }
 
-async function scheduledHandler(_controller, env) {
+function scheduledHandler(_controller, env, context) {
   if (!env.DB) return;
   const cutoff = Date.now() - ANALYTICS_RETENTION_MS;
-  await env.DB.batch([
+  const cleanup = env.DB.batch([
     env.DB.prepare('DELETE FROM workspace_activity_daily WHERE last_seen_at < ?').bind(cutoff),
     env.DB.prepare('DELETE FROM workspace_installations WHERE last_seen_at < ?').bind(cutoff),
     env.DB.prepare('DELETE FROM analytics_installations WHERE last_seen_at < ?').bind(cutoff),
   ]);
+  if (context?.waitUntil) context.waitUntil(cleanup);
+  return cleanup;
 }
 
 async function readWorkspaceJson(request) {
