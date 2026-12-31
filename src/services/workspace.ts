@@ -47,7 +47,8 @@ async function request<T>(
   const headers = new Headers();
   if (options.body !== undefined) headers.set('content-type', 'application/json');
   if (options.credentials?.token) headers.set('authorization', 'Bearer ' + options.credentials.token);
-  const installationId = options.installationId === undefined ? workspaceInstallationId : options.installationId;\n  if (installationId) headers.set('x-threadlens-installation-id', installationId);
+  const installationId = options.installationId === undefined ? workspaceInstallationId : options.installationId;
+  if (installationId) headers.set('x-threadlens-installation-id', installationId);
 
   let response: Response;
   try {
