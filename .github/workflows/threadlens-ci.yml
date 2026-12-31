@@ -49,4 +49,6 @@ jobs:
       - name: Construire la PWA
         env:
           VITE_METADATA_API_BASE_URL: https://threadlens.scholasync.com
+          VITE_SUPABASE_URL: ${{ vars.THREADLENS_SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.THREADLENS_SUPABASE_PUBLISHABLE_KEY }}
         run: npm run build
