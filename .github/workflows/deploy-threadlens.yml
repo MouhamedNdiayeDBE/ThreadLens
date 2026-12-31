@@ -99,6 +99,7 @@ jobs:
               --data '{"url":"http://127.0.0.1","platform":"web"}' \
               "$THREADLENS_STAGING_URL/api/metadata"
           )"
+          echo "Private-address metadata rejection returned HTTP $metadata_status"
           test "$metadata_status" = "422"
 
   mobile-web:
