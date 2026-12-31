@@ -827,3 +827,26 @@ test('metadata API rejects loopback targets before making an outbound request', 
   const payload = await response.json();
   assert.match(payload.error, /adresses réseau privées/i);
 });
+
+
+test('rejects malformed metadata payloads before consuming the rate limit', async () => {
+  const env = createEnv();
+  delete env.METADATA_LIMITER;
+  const origin = 'https://threadlens.scholasync.com';
+  const response = await fetchHandler(new Request(origin + '/api/metadata', {
+    method: 'POST',
+    headers: { origin, 'content-type': 'application/json' },
+    body: JSON.stringify({ url: '', platform: 'web' }),
+  }), env);
+  assert.equal(response.status, 400);
+  assert.match((await response.json()).error, /Adresse manquante/i);
+});
+
+test('readiness fails closed when the metadata rate limiter binding is missing', async () => {
+  const env = createEnv();
+  env.DB = createWorkspaceDb();
+  delete env.METADATA_LIMITER;
+  const response = await fetchHandler(new Request('https://threadlens.scholasync.com/readyz'), env);
+  assert.equal(response.status, 503);
+  assert.equal((await response.json()).reason, 'metadata_limiter_unavailable');
+});
