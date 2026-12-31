@@ -21,7 +21,7 @@ ThreadLens ne collecte pas dans cette mesure :
 - URL enregistrée, titre, note, tag, recherche ou contenu de bibliothèque ;
 - empreinte du navigateur, caractéristiques de l’appareil ou identifiant publicitaire.
 
-Le serveur reçoit un UUID aléatoire de première partie uniquement après consentement, le hache avec SHA-256 et conserve les heures de première / dernière activité et des agrégats quotidiens par installation et espace. Les lignes d’activité et les identités inactives sont purgées après 400 jours par un nettoyage serveur opportuniste, déclenché au plus une fois toutes les 24 heures lors d’une activité consentante ou de l’ouverture du tableau de bord privé. La suppression du consentement depuis l’application supprime les associations et l’historique de mesure de cette installation sur le serveur, sans toucher à la bibliothèque ni aux paiements.
+Le serveur reçoit un UUID aléatoire de première partie uniquement après consentement, le hache avec SHA-256 et conserve les heures de première / dernière activité et des agrégats quotidiens par installation et espace. Les lignes d’activité et les identités inactives deviennent éligibles à la purge après 400 jours ; elles sont supprimées lors de la prochaine exécution du nettoyage opportuniste du Worker, déclenché au plus une fois toutes les 24 heures lors d’une activité consentante ou de l’ouverture du tableau de bord privé. La suppression du consentement depuis l’application supprime les associations et l’historique de mesure de cette installation sur le serveur, sans toucher à la bibliothèque ni aux paiements.
 
 ## Activer / désactiver
 
