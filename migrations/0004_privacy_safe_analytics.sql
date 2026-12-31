@@ -53,3 +53,11 @@ CREATE INDEX IF NOT EXISTS idx_workspace_activity_recent
 
 CREATE INDEX IF NOT EXISTS idx_workspace_activity_installation
   ON workspace_activity_daily (installation_hash, last_seen_at DESC);
+
+CREATE TABLE IF NOT EXISTS analytics_maintenance (
+  maintenance_key TEXT PRIMARY KEY NOT NULL,
+  last_run_at INTEGER NOT NULL
+);
+
+INSERT OR IGNORE INTO analytics_maintenance (maintenance_key, last_run_at)
+VALUES ('retention', 0);
