@@ -55,6 +55,9 @@ function createWorkspaceDb() {
         if (sql.includes('COUNT(*) AS total FROM workspaces w WHERE NOT EXISTS')) {
           return { total: [...workspaces.values()].filter((row) => ![...workspaceInstallations.values()].some((link) => link.workspace_id === row.id)).length };
         }
+        if (sql.includes('COUNT(DISTINCT installation_hash) AS total FROM workspace_installations')) {
+          return { total: new Set([...workspaceInstallations.values()].map((row) => row.installation_hash)).size };
+        }
         if (sql.includes('COUNT(*) AS total FROM analytics_installations')) {
           return { total: installations.size };
         }
