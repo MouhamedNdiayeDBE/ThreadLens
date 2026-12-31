@@ -30,6 +30,8 @@ import {
   type WorkspaceCredentials,
   type WorkspaceProfile,
   loadBillingStatus,
+  setWorkspaceInstallationId,
+  forgetAnalyticsIdentity,
 } from './services/workspace';
 
 interface State {
@@ -45,6 +47,7 @@ interface State {
   paywallDismissedUntil: number | null;
   plusInterestAt: number | null;
   billing: BillingStatus;
+  analyticsConsent: boolean;
 }
 
 export interface ImportSummary {
@@ -76,6 +79,7 @@ export interface Library extends State {
   dismissPaywall(): Promise<void>;
   expressPlusInterest(): Promise<void>;
   refreshBillingStatus(): Promise<void>;
+  setAnalyticsConsent(enabled: boolean): Promise<void>;
 }
 
 const MAX_HISTORY = 20;
@@ -126,6 +130,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     paywallDismissedUntil: null,
     plusInterestAt: null,
     billing: { ...DEFAULT_BILLING_STATUS },
+    analyticsConsent: false,
   });
   const ref = useRef(state);
   const credentialsRef = useRef<WorkspaceCredentials | null>(null);
@@ -225,14 +230,18 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         history: [] as SearchHistoryEntry[],
       };
       let localProfile: WorkspaceProfile | null = null;
+      let analyticsConsent = false;
       try {
         local = await db.loadAll();
+        analyticsConsent = await db.getAnalyticsConsent();
+        if (analyticsConsent) setWorkspaceInstallationId(await db.getOrCreateInstallationId());
+        else setWorkspaceInstallationId(null);
         localProfile = await db.getWorkspaceProfile();
         pendingSyncRef.current = await db.getSyncQueue();
       } catch (error) {
         if (!cancelled) {
           const message = error instanceof Error ? error.message : 'Erreur inconnue';
-          commit({ ...ref.current, ready: true, storageError: 'Le cache local est indisponible : ' + message });
+          commit({ ...ref.current, ready: true, analyticsConsent, storageError: 'Le cache local est indisponible : ' + message });
         }
         return;
       }
@@ -276,6 +285,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
             ...activeLibrary,
             ...profileFields(profile),
             billing,
+            analyticsConsent,
             ready: true,
             storageError: null,
           });
@@ -288,6 +298,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
           ...ref.current,
           ...local,
           ...profileFields(localProfile),
+          analyticsConsent,
           ready: true,
           storageError: 'Mode hors connexion : la copie locale reste accessible. Les changements en attente seront rejoués au retour du réseau. ' + message,
         });
@@ -596,6 +607,33 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
             ? 'La bibliothèque distante a été vidée, mais le cache local n’a pas pu être nettoyé. Ferme les autres onglets puis réessaie. ' + localError
             : null,
         });
+      },
+
+      async setAnalyticsConsent(enabled) {
+        if (enabled === ref.current.analyticsConsent) return;
+        if (enabled) {
+          const installationId = await db.getOrCreateInstallationId();
+          setWorkspaceInstallationId(installationId);
+          await db.saveAnalyticsConsent(true);
+          update({ analyticsConsent: true });
+          const credentials = credentialsRef.current;
+          if (credentials) {
+            // The first authenticated read registers the explicit opt-in installation.
+            await loadWorkspaceProfile(credentials).catch(() => undefined);
+          }
+          return;
+        }
+
+        const credentials = credentialsRef.current;
+        const installationId = await db.getInstallationId();
+        if (credentials && installationId) {
+          // Keep local consent enabled if the server could not confirm deletion.
+          await forgetAnalyticsIdentity(credentials);
+        }
+        setWorkspaceInstallationId(null);
+        await db.clearInstallationId();
+        await db.saveAnalyticsConsent(false);
+        update({ analyticsConsent: false });
       },
 
       async refreshBillingStatus() {
