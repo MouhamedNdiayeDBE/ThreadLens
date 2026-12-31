@@ -215,7 +215,7 @@ async function handleAdminMetrics(request, env, origin) {
   if (origin && !ALLOWED_ORIGINS.has(origin)) return jsonResponse({ error: 'Origine non autorisée.' }, 403, origin);
   if (request.method !== 'GET') return jsonResponse({ error: 'Méthode non autorisée.' }, 405, origin);
   if (!env.THREADLENS_ANALYTICS_ADMIN_TOKEN) return jsonResponse({ error: 'Endpoint introuvable.' }, 404, origin);
-  const supplied = (request.headers.get('authorization') || '').replace(/^Bearer\\s+/i, '');
+  const supplied = (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
   if (!secretMatches(env.THREADLENS_ANALYTICS_ADMIN_TOKEN, supplied)) {
     return jsonResponse({ error: 'Accès administrateur refusé.' }, 401, origin);
   }
