@@ -137,7 +137,7 @@ export function AdminMetrics() {
             <article style={cardStyle}>
               <span style={{ fontSize: 13, opacity: .7 }}>Sans mesure opt-in</span>
               <strong style={valueStyle}>{metrics.workspaces.untracked.toLocaleString('fr-FR')}</strong>
-              <small style={{ opacity: .65 }}>Espaces non encore associés à une installation consentante</small>
+              <small style={{ opacity: .65 }}>Espaces sans installation actuellement associée</small>
             </article>
           </section>
 
