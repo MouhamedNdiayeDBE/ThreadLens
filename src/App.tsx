@@ -19,7 +19,8 @@ import { ItemDetail } from './views/ItemDetail';
 import { Library } from './views/Library';
 import { Settings } from './views/Settings';
 import { SearchView } from './views/SearchView';
-import { LandingPage } from './views/LandingPage';\nimport { AdminMetrics } from './views/AdminMetrics';
+import { LandingPage } from './views/LandingPage';
+import { AdminMetrics } from './views/AdminMetrics';
 
 interface NavEntry {
   to: string;
