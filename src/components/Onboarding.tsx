@@ -26,7 +26,7 @@ export function Onboarding({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
-  const progress = useMemo(() => 1 + (focus ? 1 : 0) + (shelfName.trim() ? 1 : 0) + (url.trim() ? 1 : 0), [focus, shelfName, url]);
+  const progress = useMemo(() => Math.min(3, 2 + (url.trim() ? 1 : 0)), [url]);
   const selectedFocus = FOCUS_OPTIONS.find((option) => option.id === focus) ?? FOCUS_OPTIONS[0];
 
   async function start(destination: OnboardingDestination) {
