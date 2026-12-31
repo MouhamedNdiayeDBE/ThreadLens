@@ -583,8 +583,8 @@ async function handleWorkspaceApi(request, env, origin, pathname) {
       await writeRecords(env, workspace.id, upserts, removals);
       if (upserts.some((record) => record.type === 'item')) {
         const now = Date.now();
-        await env.DB.prepare('UPDATE workspaces SET first_item_saved_at = COALESCE(first_item_saved_at, ?), updated_at = ? WHERE id = ?')
-          .bind(now, now, workspace.id).run();
+        await env.DB.prepare('UPDATE workspaces SET first_item_saved_at = ? WHERE id = ? AND first_item_saved_at IS NULL')
+          .bind(now, workspace.id).run();
       }
       return jsonResponse({ ok: true, saved: upserts.length, removed: removals.length }, 200, origin);
     }
@@ -636,8 +636,12 @@ async function handleWorkspaceApi(request, env, origin, pathname) {
       ];
       await env.DB.batch(statements);
       const replacedAt = Date.now();
-      await env.DB.prepare('UPDATE workspaces SET updated_at = ?, library_migrated_at = COALESCE(library_migrated_at, ?), first_item_saved_at = CASE WHEN ? > 0 THEN COALESCE(first_item_saved_at, ?) ELSE first_item_saved_at END WHERE id = ?')
-        .bind(replacedAt, replacedAt, incomingUsage.items, replacedAt, workspace.id).run();
+      await env.DB.prepare('UPDATE workspaces SET updated_at = ?, library_migrated_at = COALESCE(library_migrated_at, ?) WHERE id = ?')
+        .bind(replacedAt, replacedAt, workspace.id).run();
+      if (incomingUsage.items > 0) {
+        await env.DB.prepare('UPDATE workspaces SET first_item_saved_at = ? WHERE id = ? AND first_item_saved_at IS NULL')
+          .bind(replacedAt, workspace.id).run();
+      }
       return jsonResponse({ ok: true, saved: records.length }, 200, origin);
     }
 
