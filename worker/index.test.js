@@ -200,6 +200,9 @@ function createWorkspaceDb() {
           const workspaceId = sql.includes('quota_guard_token = ?') ? params[params.length - 2] : params[params.length - 1];
           const row = workspaces.get(workspaceId);
           if (!row) return { success: true };
+          if (sql.includes('quota_guard_token = ?') && row.quota_guard_token !== params[params.length - 1]) {
+            return { meta: { changes: 0 } };
+          }
           let index = 0;
           for (const assignment of setClause.split(', ')) {
             const column = assignment.split(' = ')[0];
@@ -623,7 +626,7 @@ test('enforces the free-plan quotas in D1 and allows edits or swaps at the limit
   assert.equal(collectionsRejected.status, 409);
 });
 
-test('allows a one-time legacy library migration above free quotas without deleting records', async () => {
+test('blocks fresh workspaces from legacy imports and grandfathers only pre-policy spaces once', async () => {
   const env = createEnv();
   env.DB = createWorkspaceDb();
   const origin = 'https://threadlens.scholasync.com';
@@ -641,6 +644,17 @@ test('allows a one-time legacy library migration above free quotas without delet
     settings: { viewMode: 'cards', saveSearchHistory: true, theme: 'light' },
     history: [],
   };
+
+  const freshImport = await fetchHandler(new Request(origin + '/api/library/replace', {
+    method: 'POST', headers: authHeaders, body: JSON.stringify(library),
+  }), env);
+  assert.equal(freshImport.status, 409);
+  assert.equal((await freshImport.json()).code, 'QUOTA_EXCEEDED');
+  assert.equal(env.DB.inspect.records.size, 0);
+  assert.equal(env.DB.inspect.workspaces.get(created.credentials.id).library_migrated_at, null);
+
+  // Simulate an existing workspace created before quota enforcement began.
+  env.DB.inspect.workspaces.get(created.credentials.id).created_at = Date.UTC(2026, 11, 24, 22, 2, 46);
   const migrated = await fetchHandler(new Request(origin + '/api/library/replace', {
     method: 'POST', headers: authHeaders, body: JSON.stringify(library),
   }), env);
@@ -661,6 +675,57 @@ test('allows a one-time legacy library migration above free quotas without delet
   const responseLibrary = (await read.json()).library;
   assert.equal(responseLibrary.items.length, 105);
   assert.equal(responseLibrary.collections.length, 4);
+});
+
+test('serializes concurrent quota writes so only one request can consume the final free slot', async () => {
+  const env = createEnv();
+  env.DB = createWorkspaceDb();
+  const origin = 'https://threadlens.scholasync.com';
+  const headers = { origin, 'content-type': 'application/json' };
+  const createdResponse = await fetchHandler(new Request(origin + '/api/workspace/create', {
+    method: 'POST', headers, body: '{}',
+  }), env);
+  const created = await createdResponse.json();
+  const authHeaders = { ...headers, authorization: 'Bearer ' + created.credentials.token };
+
+  const initial = await fetchHandler(new Request(origin + '/api/library/sync', {
+    method: 'POST',
+    headers: authHeaders,
+    body: JSON.stringify({
+      upsert: Array.from({ length: 99 }, (_, index) => ({
+        type: 'item', id: 'seed-' + index, data: { id: 'seed-' + index },
+      })),
+      remove: [],
+    }),
+  }), env);
+  assert.equal(initial.status, 200);
+
+  const makeWrite = (id) => fetchHandler(new Request(origin + '/api/library/sync', {
+    method: 'POST',
+    headers: authHeaders,
+    body: JSON.stringify({ upsert: [{ type: 'item', id, data: { id } }], remove: [] }),
+  }), env);
+  const results = await Promise.all([makeWrite('race-a'), makeWrite('race-b')]);
+  assert.deepEqual(results.map((result) => result.status).sort(), [200, 409]);
+  const storedItems = [...env.DB.inspect.records.values()].filter((record) => record.record_type === 'item');
+  assert.equal(storedItems.length, 100);
+});
+
+test('rate-limits repeated workspace creation by hashed client IP', async () => {
+  const env = createEnv();
+  env.DB = createWorkspaceDb();
+  const origin = 'https://threadlens.scholasync.com';
+  const headers = { origin, 'content-type': 'application/json', 'cf-connecting-ip': '203.0.113.9' };
+  const statuses = [];
+  for (let index = 0; index < 13; index += 1) {
+    const response = await fetchHandler(new Request(origin + '/api/workspace/create', {
+      method: 'POST', headers, body: '{}',
+    }), env);
+    statuses.push(response.status);
+  }
+  assert.equal(statuses.slice(0, 12).every((status) => status === 201), true);
+  assert.equal(statuses[12], 429);
+  assert.equal(env.DB.inspect.rateLimits.size, 1);
 });
 
 test('returns free billing by default and rejects Play verification without service credentials', async () => {
