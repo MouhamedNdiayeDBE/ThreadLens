@@ -15,7 +15,7 @@ concurrency:
 env:
   CLOUDFLARE_ACCOUNT_ID: d7fdb76575ab4fbc507cfd4d0e7859e9
   THREADLENS_STAGING_URL: https://threadlens-staging.mn4043607.workers.dev
-  CLOUDFLARE_D1_STAGING_API_TOKEN: ${{ secrets.CLOUDFLARE_D1_STAGING_API_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
+  CLOUDFLARE_D1_STAGING_API_TOKEN: ${{ secrets.CLOUDFLARE_D1_STAGING_API_TOKEN }}
 
 jobs:
   deploy-staging:

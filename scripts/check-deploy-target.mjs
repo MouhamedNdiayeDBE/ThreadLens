@@ -32,7 +32,8 @@ const lockInstallIndex = stagingWorkflow.indexOf('npm ci --no-audit --no-fund')
 if (stagingMigrationIndex < 0 || stagingDeployIndex < 0 || stagingMigrationIndex > stagingDeployIndex) {
   failures.push('ThreadLens staging must apply D1 migrations before deploying the Worker.')
 }
-if (!stagingWorkflow.includes('secrets.CLOUDFLARE_D1_STAGING_API_TOKEN || secrets.CLOUDFLARE_API_TOKEN') ||
+if (!stagingWorkflow.includes('CLOUDFLARE_D1_STAGING_API_TOKEN: ${{ secrets.CLOUDFLARE_D1_STAGING_API_TOKEN }}') ||
+    stagingWorkflow.includes('secrets.CLOUDFLARE_D1_STAGING_API_TOKEN || secrets.CLOUDFLARE_API_TOKEN') ||
     stagingWorkflow.includes('la migration automatique est ignorée')) {
   failures.push('ThreadLens staging must fail closed when no D1-capable Cloudflare token is configured.')
 }
