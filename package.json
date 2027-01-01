@@ -20,6 +20,7 @@
     "test:url": "vitest run src/services/url.test.ts",
     "refresh:lockfile": "npm install --package-lock-only",
     "verify:lockfile": "node scripts/verify-lockfile.mjs",
+    "verify:deployment-config": "node scripts/check-deploy-target.mjs",
     "test:worker": "node --test worker/*.test.js",
     "deploy:staging:cloudflare": "npx --yes wrangler@4 deploy --env staging --config wrangler.toml"
   },
