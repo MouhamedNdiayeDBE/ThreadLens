@@ -31,9 +31,9 @@ jobs:
           node-version: '22'
           cache: npm
 
-      - name: Vérifier le lockfile et installer les dépendances
+      - name: Vérifier les environnements Wrangler et le lockfile
         run: |
-          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          npm run verify:deployment-config
           npm run verify:lockfile
           npm ci --no-audit --no-fund
 
