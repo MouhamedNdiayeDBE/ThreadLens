@@ -1,5 +1,6 @@
 import { extractPageMetadata } from './metadata.js';
 import { getPublicSasPayPlans, handleSasPayApi, isSasPayConfigured } from './saspay.js';
+import { consumeRateLimit } from './rate-limit.js';
 
 const VERSION = '0.3.0';
 const MAX_BODY_BYTES = 8_192;
@@ -143,6 +144,8 @@ const RECORD_TYPES = new Set(['item', 'collection', 'relation', 'settings', 'his
 const MAX_LIBRARY_RECORDS = 12_000;
 const MAX_LIBRARY_RESPONSE_RECORDS = 12_000;
 const DEFAULT_LIBRARY_SETTINGS = { viewMode: 'cards', saveSearchHistory: true, theme: 'light' };
+// Quota enforcement was introduced by efc8a823 on 2026-12-24 at 22:02:47 UTC.
+const LEGACY_QUOTA_POLICY_START_MS = Date.UTC(2026, 11, 24, 22, 2, 47);
 const PLAN_LIMITS = {
   free: { items: 100, collections: 3 },
   plus: { items: 1_000, collections: 30 },
@@ -313,11 +316,14 @@ async function readWorkspaceJson(request) {
 }
 
 async function enforceWorkspaceRateLimit(request, env) {
-  if (!env.METADATA_LIMITER) return false;
+  if (!env.METADATA_LIMITER || !env.DB) return false;
   try {
     const ip = request.headers.get('cf-connecting-ip') || 'unknown-client';
-    const result = await env.METADATA_LIMITER.limit({ key: 'workspace:' + ip });
-    return Boolean(result.success);
+    const [cloudflare, database] = await Promise.all([
+      env.METADATA_LIMITER.limit({ key: 'workspace:' + ip }),
+      consumeRateLimit(env.DB, 'workspace-auth', ip, 12, 60_000),
+    ]);
+    return Boolean(cloudflare?.success && database);
   } catch {
     return false;
   }
@@ -405,20 +411,101 @@ function libraryFromRows(rows) {
   return library;
 }
 
-async function writeRecords(env, workspaceId, upserts, removals = []) {
+async function buildSyncQuotaGuard(env, workspaceId, upserts, removals, limits, token) {
+  const upsertKeys = JSON.stringify(upserts.map(({ type, id }) => ({ type, id })));
+  const removalKeys = JSON.stringify(removals.map(({ type, id }) => ({ type, id })));
+  return env.DB.prepare(`
+    WITH
+      input AS (SELECT ? AS upserts_json, ? AS removals_json, ? AS workspace_id),
+      upserted AS (
+        SELECT json_extract(u.value, '$.type') AS record_type,
+               json_extract(u.value, '$.id') AS record_id
+        FROM input AS i, json_each(i.upserts_json) AS u
+      ),
+      removed AS (
+        SELECT json_extract(d.value, '$.type') AS record_type,
+               json_extract(d.value, '$.id') AS record_id
+        FROM input AS i, json_each(i.removals_json) AS d
+      ),
+      current_items AS (
+        SELECT COUNT(*) AS total
+        FROM library_records AS r, input AS i
+        WHERE r.workspace_id = i.workspace_id AND r.record_type = 'item'
+      ),
+      current_collections AS (
+        SELECT COUNT(*) AS total
+        FROM library_records AS r, input AS i
+        WHERE r.workspace_id = i.workspace_id AND r.record_type = 'collection'
+      ),
+      projected_items AS (
+        SELECT r.record_id
+        FROM library_records AS r, input AS i
+        WHERE r.workspace_id = i.workspace_id
+          AND r.record_type = 'item'
+          AND NOT EXISTS (
+            SELECT 1 FROM upserted AS u
+            WHERE u.record_type = 'item' AND u.record_id = r.record_id
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM removed AS d
+            WHERE d.record_type = 'item' AND d.record_id = r.record_id
+          )
+        UNION
+        SELECT record_id FROM upserted WHERE record_type = 'item'
+      ),
+      projected_collections AS (
+        SELECT r.record_id
+        FROM library_records AS r, input AS i
+        WHERE r.workspace_id = i.workspace_id
+          AND r.record_type = 'collection'
+          AND NOT EXISTS (
+            SELECT 1 FROM upserted AS u
+            WHERE u.record_type = 'collection' AND u.record_id = r.record_id
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM removed AS d
+            WHERE d.record_type = 'collection' AND d.record_id = r.record_id
+          )
+        UNION
+        SELECT record_id FROM upserted WHERE record_type = 'collection'
+      )
+    UPDATE workspaces
+    SET quota_guard_token = ?
+    WHERE id = ?
+      AND (
+        (SELECT COUNT(*) FROM projected_items) <= ?
+        OR (SELECT COUNT(*) FROM projected_items) <= (SELECT total FROM current_items)
+      )
+      AND (
+        (SELECT COUNT(*) FROM projected_collections) <= ?
+        OR (SELECT COUNT(*) FROM projected_collections) <= (SELECT total FROM current_collections)
+      )
+  `).bind(upsertKeys, removalKeys, workspaceId, token, workspaceId, limits.items, limits.collections);
+}
+
+async function writeRecords(env, workspaceId, upserts, removals = [], limits) {
   const now = Date.now();
-  const statements = [];
+  const quotaGuardToken = crypto.randomUUID();
+  const statements = [
+    await buildSyncQuotaGuard(env, workspaceId, upserts, removals, limits, quotaGuardToken),
+  ];
   for (const record of upserts) {
     statements.push(env.DB.prepare(
-      'INSERT INTO library_records (workspace_id, record_type, record_id, payload_json, updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(workspace_id, record_type, record_id) DO UPDATE SET payload_json = excluded.payload_json, updated_at = excluded.updated_at',
-    ).bind(workspaceId, record.type, record.id, record.payload, now));
+      'INSERT INTO library_records (workspace_id, record_type, record_id, payload_json, updated_at) SELECT ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM workspaces WHERE id = ? AND quota_guard_token = ?) ON CONFLICT(workspace_id, record_type, record_id) DO UPDATE SET payload_json = excluded.payload_json, updated_at = excluded.updated_at',
+    ).bind(workspaceId, record.type, record.id, record.payload, now, workspaceId, quotaGuardToken));
   }
   for (const record of removals) {
     statements.push(env.DB.prepare(
-      'DELETE FROM library_records WHERE workspace_id = ? AND record_type = ? AND record_id = ?',
-    ).bind(workspaceId, record.type, record.id));
+      'DELETE FROM library_records WHERE workspace_id = ? AND record_type = ? AND record_id = ? AND EXISTS (SELECT 1 FROM workspaces WHERE id = ? AND quota_guard_token = ?)',
+    ).bind(workspaceId, record.type, record.id, workspaceId, quotaGuardToken));
   }
-  if (statements.length) await env.DB.batch(statements);
+  if (upserts.some((record) => record.type === 'item')) {
+    statements.push(env.DB.prepare(
+      'UPDATE workspaces SET first_item_saved_at = COALESCE(first_item_saved_at, ?) WHERE id = ? AND quota_guard_token = ?',
+    ).bind(now, workspaceId, quotaGuardToken));
+  }
+  const result = await env.DB.batch(statements);
+  return Number(result?.[0]?.meta?.changes || 0) > 0;
 }
 
 async function loadQuotaRows(env, workspaceId) {
@@ -428,7 +515,7 @@ async function loadQuotaRows(env, workspaceId) {
   return result.results || [];
 }
 
-async function checkProjectedQuota(env, workspaceId, upserts, removals, limits, allowLegacyMigration = false) {
+async function checkProjectedQuota(env, workspaceId, upserts, removals, limits) {
   const currentRows = await loadQuotaRows(env, workspaceId);
   const current = new Map(currentRows.map((row) => [row.record_type + ':' + row.record_id, row.record_type]));
   const projected = new Map(current);
@@ -443,7 +530,7 @@ async function checkProjectedQuota(env, workspaceId, upserts, removals, limits, 
   const after = { items: count(projected, 'item'), collections: count(projected, 'collection') };
   const exceedsItems = after.items > limits.items && after.items > before.items;
   const exceedsCollections = after.collections > limits.collections && after.collections > before.collections;
-  if (!allowLegacyMigration && (exceedsItems || exceedsCollections)) {
+  if (exceedsItems || exceedsCollections) {
     return {
       allowed: false,
       before,
@@ -593,6 +680,22 @@ async function handleWorkspaceApi(request, env, origin, pathname) {
     const workspace = await authenticateWorkspace(request, env);
     if (!workspace) return jsonResponse({ error: 'Clé de bibliothèque manquante ou invalide.' }, 401, origin);
 
+    const clientIp = request.headers.get('cf-connecting-ip') || 'unknown-client';
+    if ((pathname === '/api/library/sync' || pathname === '/api/library/replace') && request.method === 'POST') {
+      const workspaceAllowed = await consumeRateLimit(env.DB, 'library-write-workspace', workspace.id, 60, 60_000);
+      const ipAllowed = workspaceAllowed && await consumeRateLimit(env.DB, 'library-write-ip', clientIp, 180, 60_000);
+      if (!workspaceAllowed || !ipAllowed) {
+        return jsonResponse({ error: 'Trop de modifications. Réessaie dans une minute.' }, 429, origin);
+      }
+    }
+    if ((pathname === '/api/billing/checkout' || pathname === '/api/billing/confirm') && request.method === 'POST') {
+      const workspaceAllowed = await consumeRateLimit(env.DB, 'billing-workspace', workspace.id, 6, 60_000);
+      const ipAllowed = workspaceAllowed && await consumeRateLimit(env.DB, 'billing-ip', clientIp, 20, 60_000);
+      if (!workspaceAllowed || !ipAllowed) {
+        return jsonResponse({ error: 'Trop de demandes de paiement. Réessaie dans une minute.' }, 429, origin);
+      }
+    }
+
     if (pathname === '/api/analytics/consent' && request.method === 'DELETE') {
       try {
         await forgetInstallationAnalytics(env, request);
@@ -692,11 +795,15 @@ async function handleWorkspaceApi(request, env, origin, pathname) {
           usage: quota.after,
         }, 409, origin);
       }
-      await writeRecords(env, workspace.id, upserts, removals);
-      if (upserts.some((record) => record.type === 'item')) {
-        const now = Date.now();
-        await env.DB.prepare('UPDATE workspaces SET first_item_saved_at = ? WHERE id = ? AND first_item_saved_at IS NULL')
-          .bind(now, workspace.id).run();
+      const written = await writeRecords(env, workspace.id, upserts, removals, PLAN_LIMITS[currentBilling.plan]);
+      if (!written) {
+        return jsonResponse({
+          error: 'Les quotas ont changé pendant cette synchronisation. Supprime un contenu ou passe à une formule supérieure.',
+          code: 'QUOTA_EXCEEDED',
+          plan: currentBilling.plan,
+          limits: PLAN_LIMITS[currentBilling.plan],
+          usage: quota.after,
+        }, 409, origin);
       }
       return jsonResponse({ ok: true, saved: upserts.length, removed: removals.length }, 200, origin);
     }
@@ -715,7 +822,7 @@ async function handleWorkspaceApi(request, env, origin, pathname) {
         return jsonResponse({ error: 'La bibliothèque dépasse la limite de migration ou contient une donnée invalide.' }, 413, origin);
       }
       const existingQuotaRows = await loadQuotaRows(env, workspace.id);
-      const isFirstLocalMigration = workspace.library_migrated_at == null && existingQuotaRows.length === 0;
+      const isFirstLocalMigration = Number(workspace.created_at) < LEGACY_QUOTA_POLICY_START_MS && workspace.library_migrated_at == null && existingQuotaRows.length === 0;
       const subscription = await getStoredSubscription(env, workspace.id);
       const currentBilling = billingSummary(env, subscription);
       const currentUsage = {
@@ -740,19 +847,64 @@ async function handleWorkspaceApi(request, env, origin, pathname) {
           usage: incomingUsage,
         }, 409, origin);
       }
-      const statements = [
-        env.DB.prepare('DELETE FROM library_records WHERE workspace_id = ?').bind(workspace.id),
-        ...records.map((record) => env.DB.prepare(
-          'INSERT INTO library_records (workspace_id, record_type, record_id, payload_json, updated_at) VALUES (?, ?, ?, ?, ?)',
-        ).bind(workspace.id, record.type, record.id, record.payload, Date.now())),
-      ];
-      await env.DB.batch(statements);
+      const quotaGuardToken = crypto.randomUUID();
       const replacedAt = Date.now();
-      await env.DB.prepare('UPDATE workspaces SET updated_at = ?, library_migrated_at = COALESCE(library_migrated_at, ?) WHERE id = ?')
-        .bind(replacedAt, replacedAt, workspace.id).run();
+      const guard = env.DB.prepare(`
+        UPDATE workspaces
+        SET quota_guard_token = ?
+        WHERE id = ?
+          AND (
+            (
+              created_at < ?
+              AND library_migrated_at IS NULL
+              AND NOT EXISTS (
+                SELECT 1 FROM library_records
+                WHERE workspace_id = ? AND record_type IN ('item', 'collection')
+              )
+            )
+            OR (
+              (? <= ? OR ? <= (
+                SELECT COUNT(*) FROM library_records
+                WHERE workspace_id = ? AND record_type = 'item'
+              ))
+              AND
+              (? <= ? OR ? <= (
+                SELECT COUNT(*) FROM library_records
+                WHERE workspace_id = ? AND record_type = 'collection'
+              ))
+            )
+          )
+      `).bind(
+        quotaGuardToken, workspace.id, LEGACY_QUOTA_POLICY_START_MS, workspace.id,
+        incomingUsage.items, activeLimits.items, incomingUsage.items, workspace.id,
+        incomingUsage.collections, activeLimits.collections, incomingUsage.collections, workspace.id,
+      );
+      const statements = [
+        guard,
+        env.DB.prepare(
+          'DELETE FROM library_records WHERE workspace_id = ? AND EXISTS (SELECT 1 FROM workspaces WHERE id = ? AND quota_guard_token = ?)',
+        ).bind(workspace.id, workspace.id, quotaGuardToken),
+        ...records.map((record) => env.DB.prepare(
+          'INSERT INTO library_records (workspace_id, record_type, record_id, payload_json, updated_at) SELECT ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM workspaces WHERE id = ? AND quota_guard_token = ?)',
+        ).bind(workspace.id, record.type, record.id, record.payload, replacedAt, workspace.id, quotaGuardToken)),
+        env.DB.prepare(
+          'UPDATE workspaces SET updated_at = ?, library_migrated_at = COALESCE(library_migrated_at, ?) WHERE id = ? AND quota_guard_token = ?',
+        ).bind(replacedAt, replacedAt, workspace.id, quotaGuardToken),
+      ];
       if (incomingUsage.items > 0) {
-        await env.DB.prepare('UPDATE workspaces SET first_item_saved_at = ? WHERE id = ? AND first_item_saved_at IS NULL')
-          .bind(replacedAt, workspace.id).run();
+        statements.push(env.DB.prepare(
+          'UPDATE workspaces SET first_item_saved_at = COALESCE(first_item_saved_at, ?) WHERE id = ? AND quota_guard_token = ?',
+        ).bind(replacedAt, workspace.id, quotaGuardToken));
+      }
+      const results = await env.DB.batch(statements);
+      if (Number(results?.[0]?.meta?.changes || 0) < 1) {
+        return jsonResponse({
+          error: 'La bibliothèque dépasse le quota autorisé ou a déjà été migrée. Conserve les contenus existants ou passe à une formule supérieure.',
+          code: 'QUOTA_EXCEEDED',
+          plan: currentBilling.plan,
+          limits: activeLimits,
+          usage: incomingUsage,
+        }, 409, origin);
       }
       return jsonResponse({ ok: true, saved: records.length }, 200, origin);
     }
@@ -840,10 +992,12 @@ export async function fetchHandler(request, env) {
       return jsonResponse({ status: 'not_ready', service: 'threadlens', reason: 'metadata_limiter_unavailable' }, 503);
     }
     try {
-      await env.DB.prepare('SELECT first_item_saved_at, supabase_user_id FROM workspaces LIMIT 0').all();
+      await env.DB.prepare('SELECT first_item_saved_at, supabase_user_id, quota_guard_token, library_migrated_at FROM workspaces LIMIT 0').all();
+      await env.DB.prepare('SELECT rate_key, window_started_at_ms, request_count, expires_at_ms FROM api_rate_limits LIMIT 0').all();
+      await env.DB.prepare('SELECT invoice_id, workspace_id, consumed_at_ms FROM workspace_consumed_payments LIMIT 0').all();
       await env.DB.prepare('SELECT installation_hash FROM analytics_installations LIMIT 0').all();
       await env.DB.prepare('SELECT last_seen_at FROM workspace_activity_daily LIMIT 0').all();
-      return jsonResponse({ status: 'ready', service: 'threadlens', schema: 5 }, 200);
+      return jsonResponse({ status: 'ready', service: 'threadlens', schema: 6 }, 200);
     } catch {
       return jsonResponse({ status: 'not_ready', service: 'threadlens', reason: 'schema_mismatch' }, 503);
     }
