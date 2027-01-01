@@ -23,4 +23,29 @@ if (failures.length) {
   for (const failure of failures) console.error('[ThreadLens deployment config] ' + failure)
   process.exit(1)
 }
-console.log('[ThreadLens deployment config] Default Wrangler target is isolated; production requires --env production.')
+const stagingWorkflow = readFileSync(new URL('../.github/workflows/deploy-threadlens.yml', import.meta.url), 'utf8')
+const stagingMigrationIndex = stagingWorkflow.indexOf('d1 migrations apply threadlens-staging --remote --env staging')
+const stagingDeployIndex = stagingWorkflow.indexOf('deploy --env staging --config wrangler.toml')
+const stagingReadyIndex = stagingWorkflow.indexOf("grep -q '\\"schema\\":6' /tmp/ready.json")
+const lockVerifyIndex = stagingWorkflow.indexOf('npm run verify:lockfile')
+const lockInstallIndex = stagingWorkflow.indexOf('npm ci --no-audit --no-fund')
+if (stagingMigrationIndex < 0 || stagingDeployIndex < 0 || stagingMigrationIndex > stagingDeployIndex) {
+  failures.push('ThreadLens staging must apply D1 migrations before deploying the Worker.')
+}
+if (!stagingWorkflow.includes('secrets.CLOUDFLARE_D1_STAGING_API_TOKEN || secrets.CLOUDFLARE_API_TOKEN') ||
+    stagingWorkflow.includes('la migration automatique est ignorée')) {
+  failures.push('ThreadLens staging must fail closed when no D1-capable Cloudflare token is configured.')
+}
+if (stagingReadyIndex < 0) {
+  failures.push('ThreadLens staging readiness must require D1 schema version 6.')
+}
+if (lockVerifyIndex < 0 || lockInstallIndex < 0 || lockVerifyIndex > lockInstallIndex ||
+    stagingWorkflow.includes('npm install --package-lock-only')) {
+  failures.push('ThreadLens staging must verify the committed lockfile before npm ci without rewriting it.')
+}
+
+if (failures.length) {
+  for (const failure of failures) console.error('[ThreadLens deployment config] ' + failure)
+  process.exit(1)
+}
+console.log('[ThreadLens deployment config] Default Wrangler target is isolated; production requires --env production; staging migrations are mandatory before deploy.')
