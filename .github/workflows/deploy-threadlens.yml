@@ -121,7 +121,6 @@ jobs:
           cache: npm
       - name: Installer les dépendances et Playwright
         run: |
-          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
           npm run verify:lockfile
           npm ci --no-audit --no-fund
           npm install --no-save --package-lock=false playwright
@@ -164,7 +163,6 @@ jobs:
           test -x "$ANDROID_HOME/build-tools/37.0.0/apksigner"
       - name: Vérifier le lockfile et installer le projet
         run: |
-          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
           npm run verify:lockfile
           npm ci --no-audit --no-fund
       - name: Construire l'application embarquée avec l'API staging
