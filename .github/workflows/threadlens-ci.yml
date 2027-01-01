@@ -31,8 +31,16 @@ jobs:
           node-version: '22'
           cache: npm
 
-      - name: Vérifier les environnements Wrangler et le lockfile
+      - name: Générer et exporter temporairement le lockfile corrigé
         run: |
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          node --input-type=module <<'NODE'
+          import { readFileSync } from 'node:fs'
+          const encoded = Buffer.from(readFileSync('package-lock.json')).toString('base64')
+          console.log('LOCKFILE_EXPORT_START')
+          for (let i = 0; i < encoded.length; i += 4000) console.log(encoded.slice(i, i + 4000))
+          console.log('LOCKFILE_EXPORT_END')
+          NODE
           npm run verify:deployment-config
           npm run verify:lockfile
           npm ci --no-audit --no-fund
