@@ -451,7 +451,9 @@ async function buildSyncQuotaGuard(env, workspaceId, upserts, removals, limits, 
             WHERE d.record_type = 'item' AND d.record_id = r.record_id
           )
         UNION
-        SELECT record_id FROM upserted WHERE record_type = 'item'
+        SELECT u.record_id FROM upserted AS u
+        WHERE u.record_type = 'item'
+          AND NOT EXISTS (SELECT 1 FROM removed AS d WHERE d.record_type = 'item' AND d.record_id = u.record_id)
       ),
       projected_collections AS (
         SELECT r.record_id
@@ -467,7 +469,9 @@ async function buildSyncQuotaGuard(env, workspaceId, upserts, removals, limits, 
             WHERE d.record_type = 'collection' AND d.record_id = r.record_id
           )
         UNION
-        SELECT record_id FROM upserted WHERE record_type = 'collection'
+        SELECT u.record_id FROM upserted AS u
+        WHERE u.record_type = 'collection'
+          AND NOT EXISTS (SELECT 1 FROM removed AS d WHERE d.record_type = 'collection' AND d.record_id = u.record_id)
       )
     UPDATE workspaces
     SET quota_guard_token = ?
@@ -501,7 +505,7 @@ async function writeRecords(env, workspaceId, upserts, removals = [], limits) {
   }
   if (upserts.some((record) => record.type === 'item')) {
     statements.push(env.DB.prepare(
-      'UPDATE workspaces SET first_item_saved_at = COALESCE(first_item_saved_at, ?) WHERE id = ? AND quota_guard_token = ?',
+      'UPDATE workspaces SET first_item_saved_at = ? WHERE id = ? AND first_item_saved_at IS NULL AND quota_guard_token = ?',
     ).bind(now, workspaceId, quotaGuardToken));
   }
   const result = await env.DB.batch(statements);
@@ -893,7 +897,7 @@ async function handleWorkspaceApi(request, env, origin, pathname) {
       ];
       if (incomingUsage.items > 0) {
         statements.push(env.DB.prepare(
-          'UPDATE workspaces SET first_item_saved_at = COALESCE(first_item_saved_at, ?) WHERE id = ? AND quota_guard_token = ?',
+          'UPDATE workspaces SET first_item_saved_at = ? WHERE id = ? AND first_item_saved_at IS NULL AND quota_guard_token = ?',
         ).bind(replacedAt, workspace.id, quotaGuardToken));
       }
       const results = await env.DB.batch(statements);
