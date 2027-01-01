@@ -14,6 +14,8 @@ function createWorkspaceDb() {
   const installations = new Map();
   const workspaceInstallations = new Map();
   const dailyActivity = new Map();
+  const rateLimits = new Map();
+  let batchLock = Promise.resolve();
 
   function recordKey(workspaceId, type, id) {
     return workspaceId + ':' + type + ':' + id;
@@ -25,6 +27,15 @@ function createWorkspaceDb() {
         return statement(sql, values);
       },
       async first() {
+        if (sql.startsWith('INSERT INTO api_rate_limits')) {
+          const [rateKey, windowStartedAt, expiresAt] = params;
+          const current = rateLimits.get(rateKey);
+          const request_count = current?.window_started_at_ms === windowStartedAt
+            ? current.request_count + 1
+            : 1;
+          rateLimits.set(rateKey, { rate_key: rateKey, window_started_at_ms: windowStartedAt, request_count, expires_at_ms: expiresAt });
+          return { request_count };
+        }
         if (sql.includes('COUNT(DISTINCT installation_hash) AS total FROM workspace_activity_daily')) {
           return { total: new Set([...dailyActivity.values()].filter((row) => row.last_seen_at >= params[0]).map((row) => row.installation_hash)).size };
         }
@@ -92,6 +103,48 @@ function createWorkspaceDb() {
         return { results: [] };
       },
       async run() {
+        if (sql.startsWith('DELETE FROM api_rate_limits WHERE expires_at_ms <= ?')) {
+          const now = params[0];
+          for (const [key, row] of rateLimits) if (row.expires_at_ms <= now) rateLimits.delete(key);
+          return { meta: { changes: 1 } };
+        }
+        if (sql.includes('projected_items') && sql.includes('UPDATE workspaces')) {
+          const [upsertsJson, removalsJson, scopedWorkspaceId, token, workspaceId, itemLimit, collectionLimit] = params;
+          const row = workspaces.get(workspaceId);
+          if (!row) return { meta: { changes: 0 } };
+          const upserts = JSON.parse(upsertsJson);
+          const removals = JSON.parse(removalsJson);
+          const current = new Map([...records.values()]
+            .filter((record) => record.workspace_id === scopedWorkspaceId && ['item', 'collection'].includes(record.record_type))
+            .map((record) => [record.record_type + ':' + record.record_id, record.record_type]));
+          const projected = new Map(current);
+          for (const record of upserts) if (['item', 'collection'].includes(record.type)) projected.set(record.type + ':' + record.id, record.type);
+          for (const record of removals) if (['item', 'collection'].includes(record.type)) projected.delete(record.type + ':' + record.id);
+          const count = (map, type) => [...map.values()].filter((value) => value === type).length;
+          const beforeItems = count(current, 'item');
+          const beforeCollections = count(current, 'collection');
+          const allowed = (count(projected, 'item') <= itemLimit || count(projected, 'item') <= beforeItems) &&
+            (count(projected, 'collection') <= collectionLimit || count(projected, 'collection') <= beforeCollections);
+          if (allowed) row.quota_guard_token = token;
+          return { meta: { changes: allowed ? 1 : 0 } };
+        }
+        if (sql.includes('SET quota_guard_token = ?')) {
+          const [token, workspaceId, cutoff, legacyWorkspaceId,
+            incomingItems, itemLimit, incomingItemsCurrent, itemWorkspaceId,
+            incomingCollections, collectionLimit, incomingCollectionsCurrent, collectionWorkspaceId] = params;
+          const row = workspaces.get(workspaceId);
+          if (!row) return { meta: { changes: 0 } };
+          const currentItems = [...records.values()].filter((record) => record.workspace_id === itemWorkspaceId && record.record_type === 'item').length;
+          const currentCollections = [...records.values()].filter((record) => record.workspace_id === collectionWorkspaceId && record.record_type === 'collection').length;
+          const currentQuotaRecords = currentItems + currentCollections;
+          const legacyAllowed = Number(row.created_at) < cutoff && row.library_migrated_at == null &&
+            currentQuotaRecords === 0 && legacyWorkspaceId === workspaceId;
+          const withinQuota = (incomingItems <= itemLimit || incomingItems <= currentItems) &&
+            (incomingCollections <= collectionLimit || incomingCollections <= currentCollections);
+          const allowed = legacyAllowed || withinQuota;
+          if (allowed) row.quota_guard_token = token;
+          return { meta: { changes: allowed ? 1 : 0 } };
+        }
         if (sql.startsWith('INSERT INTO analytics_installations')) {
           const [installation_hash, first_seen_at, last_seen_at] = params;
           const existing = installations.get(installation_hash);
@@ -120,14 +173,17 @@ function createWorkspaceDb() {
           return { success: true };
         }
         if (sql.startsWith('UPDATE workspaces SET first_item_saved_at = ?')) {
-          const [first_item_saved_at, workspaceId] = params;
+          const [first_item_saved_at, workspaceId, quotaToken] = params;
           const row = workspaces.get(workspaceId);
-          if (row && row.first_item_saved_at == null) row.first_item_saved_at = first_item_saved_at;
-          return { success: true };
+          if (row && row.first_item_saved_at == null &&
+              (!quotaToken || row.quota_guard_token === quotaToken)) {
+            row.first_item_saved_at = first_item_saved_at;
+          }
+          return { meta: { changes: row ? 1 : 0 } };
         }
         if (sql.startsWith('INSERT INTO workspaces')) {
           const [id, token_hash, created_at, updated_at, supabase_user_id] = params;
-          workspaces.set(id, { id, token_hash, created_at, updated_at, supabase_user_id: supabase_user_id ?? null, onboarding_completed_at: null, onboarding_focus: null, paywall_dismissed_until: null, plus_interest_at: null, library_migrated_at: null, first_item_saved_at: null });
+          workspaces.set(id, { id, token_hash, created_at, updated_at, supabase_user_id: supabase_user_id ?? null, onboarding_completed_at: null, onboarding_focus: null, paywall_dismissed_until: null, plus_interest_at: null, library_migrated_at: null, first_item_saved_at: null, quota_guard_token: null });
           return { success: true };
         }
         if (sql.includes('SET supabase_user_id = ?')) {
@@ -141,14 +197,18 @@ function createWorkspaceDb() {
         }
         if (sql.startsWith('UPDATE workspaces SET ')) {
           const setClause = sql.slice('UPDATE workspaces SET '.length, sql.lastIndexOf(' WHERE'));
-          const workspaceId = params[params.length - 1];
+          const workspaceId = sql.includes('quota_guard_token = ?') ? params[params.length - 2] : params[params.length - 1];
           const row = workspaces.get(workspaceId);
           if (!row) return { success: true };
+          if (sql.includes('quota_guard_token = ?') && row.quota_guard_token !== params[params.length - 1]) {
+            return { meta: { changes: 0 } };
+          }
           let index = 0;
           for (const assignment of setClause.split(', ')) {
             const column = assignment.split(' = ')[0];
             const value = params[index++];
             if (column === 'onboarding_completed_at' && row.onboarding_completed_at !== null) continue;
+            if (column === 'library_migrated_at' && row.library_migrated_at !== null) continue;
             row[column] = value;
           }
           return { success: true };
@@ -162,17 +222,22 @@ function createWorkspaceDb() {
           return { success: true };
         }
         if (sql.startsWith('INSERT INTO library_records')) {
-          const [workspace_id, record_type, record_id, payload_json, updated_at] = params;
+          const [workspace_id, record_type, record_id, payload_json, updated_at, gateWorkspaceId, gateToken] = params;
+          if (gateToken && workspaces.get(gateWorkspaceId)?.quota_guard_token !== gateToken) {
+            return { meta: { changes: 0 } };
+          }
           records.set(recordKey(workspace_id, record_type, record_id), { workspace_id, record_type, record_id, payload_json, updated_at });
-          return { success: true };
+          return { meta: { changes: 1 } };
         }
         if (sql.startsWith('DELETE FROM library_records WHERE workspace_id = ? AND record_type = ? AND record_id = ?')) {
+          if (params[4] && workspaces.get(params[3])?.quota_guard_token !== params[4]) return { meta: { changes: 0 } };
           records.delete(recordKey(params[0], params[1], params[2]));
-          return { success: true };
+          return { meta: { changes: 1 } };
         }
         if (sql.startsWith('DELETE FROM library_records WHERE workspace_id = ?')) {
+          if (params[2] && workspaces.get(params[1])?.quota_guard_token !== params[2]) return { meta: { changes: 0 } };
           for (const [key, value] of records) if (value.workspace_id === params[0]) records.delete(key);
-          return { success: true };
+          return { meta: { changes: 1 } };
         }
         if (sql.startsWith('DELETE FROM workspaces WHERE id = ?')) {
           workspaces.delete(params[0]);
@@ -189,11 +254,19 @@ function createWorkspaceDb() {
   return {
     prepare(sql) { return statement(sql); },
     async batch(statements) {
-      const results = [];
-      for (const current of statements) results.push(await current.run());
-      return results;
+      const previous = batchLock;
+      let release;
+      batchLock = new Promise((resolve) => { release = resolve; });
+      await previous;
+      try {
+        const results = [];
+        for (const current of statements) results.push(await current.run());
+        return results;
+      } finally {
+        release();
+      }
     },
-    inspect: { workspaces, records, subscriptions, entitlements, payments, installations, workspaceInstallations, dailyActivity },
+    inspect: { workspaces, records, subscriptions, entitlements, payments, installations, workspaceInstallations, dailyActivity, rateLimits },
   };
 }
 
@@ -553,7 +626,7 @@ test('enforces the free-plan quotas in D1 and allows edits or swaps at the limit
   assert.equal(collectionsRejected.status, 409);
 });
 
-test('allows a one-time legacy library migration above free quotas without deleting records', async () => {
+test('blocks fresh workspaces from legacy imports and grandfathers only pre-policy spaces once', async () => {
   const env = createEnv();
   env.DB = createWorkspaceDb();
   const origin = 'https://threadlens.scholasync.com';
@@ -571,6 +644,17 @@ test('allows a one-time legacy library migration above free quotas without delet
     settings: { viewMode: 'cards', saveSearchHistory: true, theme: 'light' },
     history: [],
   };
+
+  const freshImport = await fetchHandler(new Request(origin + '/api/library/replace', {
+    method: 'POST', headers: authHeaders, body: JSON.stringify(library),
+  }), env);
+  assert.equal(freshImport.status, 409);
+  assert.equal((await freshImport.json()).code, 'QUOTA_EXCEEDED');
+  assert.equal(env.DB.inspect.records.size, 0);
+  assert.equal(env.DB.inspect.workspaces.get(created.credentials.id).library_migrated_at, null);
+
+  // Simulate an existing workspace created before quota enforcement began.
+  env.DB.inspect.workspaces.get(created.credentials.id).created_at = Date.UTC(2026, 11, 24, 22, 2, 46);
   const migrated = await fetchHandler(new Request(origin + '/api/library/replace', {
     method: 'POST', headers: authHeaders, body: JSON.stringify(library),
   }), env);
@@ -591,6 +675,57 @@ test('allows a one-time legacy library migration above free quotas without delet
   const responseLibrary = (await read.json()).library;
   assert.equal(responseLibrary.items.length, 105);
   assert.equal(responseLibrary.collections.length, 4);
+});
+
+test('serializes concurrent quota writes so only one request can consume the final free slot', async () => {
+  const env = createEnv();
+  env.DB = createWorkspaceDb();
+  const origin = 'https://threadlens.scholasync.com';
+  const headers = { origin, 'content-type': 'application/json' };
+  const createdResponse = await fetchHandler(new Request(origin + '/api/workspace/create', {
+    method: 'POST', headers, body: '{}',
+  }), env);
+  const created = await createdResponse.json();
+  const authHeaders = { ...headers, authorization: 'Bearer ' + created.credentials.token };
+
+  const initial = await fetchHandler(new Request(origin + '/api/library/sync', {
+    method: 'POST',
+    headers: authHeaders,
+    body: JSON.stringify({
+      upsert: Array.from({ length: 99 }, (_, index) => ({
+        type: 'item', id: 'seed-' + index, data: { id: 'seed-' + index },
+      })),
+      remove: [],
+    }),
+  }), env);
+  assert.equal(initial.status, 200);
+
+  const makeWrite = (id) => fetchHandler(new Request(origin + '/api/library/sync', {
+    method: 'POST',
+    headers: authHeaders,
+    body: JSON.stringify({ upsert: [{ type: 'item', id, data: { id } }], remove: [] }),
+  }), env);
+  const results = await Promise.all([makeWrite('race-a'), makeWrite('race-b')]);
+  assert.deepEqual(results.map((result) => result.status).sort(), [200, 409]);
+  const storedItems = [...env.DB.inspect.records.values()].filter((record) => record.record_type === 'item');
+  assert.equal(storedItems.length, 100);
+});
+
+test('rate-limits repeated workspace creation by hashed client IP', async () => {
+  const env = createEnv();
+  env.DB = createWorkspaceDb();
+  const origin = 'https://threadlens.scholasync.com';
+  const headers = { origin, 'content-type': 'application/json', 'cf-connecting-ip': '203.0.113.9' };
+  const statuses = [];
+  for (let index = 0; index < 13; index += 1) {
+    const response = await fetchHandler(new Request(origin + '/api/workspace/create', {
+      method: 'POST', headers, body: '{}',
+    }), env);
+    statuses.push(response.status);
+  }
+  assert.equal(statuses.slice(0, 12).every((status) => status === 201), true);
+  assert.equal(statuses[12], 429);
+  assert.equal(env.DB.inspect.rateLimits.size, 1);
 });
 
 test('returns free billing by default and rejects Play verification without service credentials', async () => {

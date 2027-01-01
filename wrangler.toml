@@ -1,16 +1,13 @@
-name = "threadlens"
+name = "threadlens-unconfigured"
 main = "worker/index.js"
 compatibility_date = "2026-12-18"
 compatibility_flags = ["nodejs_compat"]
 workers_dev = false
 preview_urls = false
-
-routes = [
-  { pattern = "threadlens.scholasync.com", custom_domain = true }
-]
+routes = []
 
 [vars]
-SASPAY_MODE = "live"
+SASPAY_MODE = "sandbox"
 SASPAY_PLUS_AMOUNT_XOF = "1500"
 SASPAY_PRO_AMOUNT_XOF = "4500"
 
@@ -22,7 +19,7 @@ run_worker_first = ["/api/*", "/healthz", "/readyz", "/robots.txt", "/sitemap.xm
 
 [[ratelimits]]
 name = "METADATA_LIMITER"
-namespace_id = "2612182602"
+namespace_id = "2612182603"
 
 [ratelimits.simple]
 limit = 30
@@ -30,8 +27,8 @@ period = 60
 
 [[d1_databases]]
 binding = "DB"
-database_name = "threadlens-prod"
-database_id = "59644570-a332-4a5b-88ba-6cb0219e7840"
+database_name = "threadlens-staging"
+database_id = "0e22bfb3-46ed-450a-9bf3-e5bf96747cf3"
 migrations_dir = "migrations"
 
 [observability]
@@ -51,6 +48,59 @@ head_sampling_rate = 0.05
 persist = true
 
 [observability.issues]
+enabled = true
+
+
+[env.production]
+name = "threadlens"
+workers_dev = false
+preview_urls = false
+routes = [
+  { pattern = "threadlens.scholasync.com", custom_domain = true }
+]
+
+[env.production.vars]
+SASPAY_MODE = "live"
+SASPAY_PLUS_AMOUNT_XOF = "1500"
+SASPAY_PRO_AMOUNT_XOF = "4500"
+
+[env.production.assets]
+directory = "./dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = ["/api/*", "/healthz", "/readyz", "/robots.txt", "/sitemap.xml", "/sw.js", "/", "/index.html", "/privacy", "/privacy/*", "/support", "/support/*", "/terms", "/terms/*"]
+
+[[env.production.ratelimits]]
+name = "METADATA_LIMITER"
+namespace_id = "2612182602"
+
+[env.production.ratelimits.simple]
+limit = 30
+period = 60
+
+[[env.production.d1_databases]]
+binding = "DB"
+database_name = "threadlens-prod"
+database_id = "59644570-a332-4a5b-88ba-6cb0219e7840"
+migrations_dir = "migrations"
+
+[env.production.observability]
+enabled = true
+head_sampling_rate = 1
+redact_query_string = true
+
+[env.production.observability.logs]
+enabled = true
+head_sampling_rate = 0.25
+persist = true
+invocation_logs = true
+
+[env.production.observability.traces]
+enabled = true
+head_sampling_rate = 0.05
+persist = true
+
+[env.production.observability.issues]
 enabled = true
 
 

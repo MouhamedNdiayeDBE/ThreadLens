@@ -5,6 +5,8 @@ import { getPublicSasPayPlans, handleSasPayApi, isSasPayConfigured } from './sas
 function createDb() {
   const invoices = new Map();
   const entitlements = new Map();
+  const consumedPayments = new Map();
+  let batchLastChanges = 0;
   function statement(sql, params = []) {
     return {
       bind(...values) { return statement(sql, values); },
@@ -71,7 +73,15 @@ function createDb() {
           if (row?.workspace_id === params[1] && row.status === 'PENDING') row.status = 'EXPIRED';
           return { meta: { changes: 1 } };
         }
+        if (sql.startsWith('INSERT OR IGNORE INTO workspace_consumed_payments')) {
+          if (batchLastChanges !== 1) return { meta: { changes: 0 } };
+          const [invoice_id, workspace_id, consumed_at_ms] = params;
+          if (consumedPayments.has(invoice_id)) return { meta: { changes: 0 } };
+          consumedPayments.set(invoice_id, { invoice_id, workspace_id, consumed_at_ms });
+          return { meta: { changes: 1 } };
+        }
         if (sql.startsWith('INSERT INTO workspace_entitlements')) {
+          if (batchLastChanges !== 1) return { meta: { changes: 0 } };
           const [workspace_id, plan, starts_at_ms, expires_at_ms, status, last_payment_id, created_at, updated_at] = params;
           entitlements.set(workspace_id, { workspace_id, plan, starts_at_ms, expires_at_ms, status, last_payment_id, created_at, updated_at });
           return { meta: { changes: 1 } };
@@ -82,8 +92,18 @@ function createDb() {
   }
   return {
     prepare(sql) { return statement(sql); },
+    async batch(statements) {
+      const results = [];
+      for (const current of statements) {
+        const result = await current.run();
+        batchLastChanges = Number(result?.meta?.changes || 0);
+        results.push(result);
+      }
+      return results;
+    },
     invoices,
     entitlements,
+    consumedPayments,
   };
 }
 
@@ -225,6 +245,47 @@ test('grants 30 days only after SasPay reports PAID and transaction verify confi
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+test('does not re-grant an old PAID invoice after a newer invoice replaced its entitlement', async () => {
+  const env = createEnv();
+  const now = Date.now();
+  const invoiceA = '4f6f77b1-31b5-47f5-a90a-c85fa5bb1642';
+  const invoiceB = '55555555-5555-4555-8555-555555555555';
+  env.DB.invoices.set(invoiceA, {
+    id: invoiceA, workspace_id: workspace.id, plan: 'plus', amount_xof: 1500,
+    currency: 'XOF', status: 'PAID', provider_checkout_session_id: 'session-a-123456',
+    provider_transaction_id: 'txn-a', checkout_url: 'https://sandbox-checkout.saspay.me/checkout/a',
+    created_at: now - 60 * 24 * 60 * 60 * 1000, expires_at_ms: now - 30 * 24 * 60 * 60 * 1000,
+    paid_at_ms: now - 60 * 24 * 60 * 60 * 1000,
+  });
+  env.DB.invoices.set(invoiceB, {
+    id: invoiceB, workspace_id: workspace.id, plan: 'pro', amount_xof: 4500,
+    currency: 'XOF', status: 'PAID', provider_checkout_session_id: 'session-b-123456',
+    provider_transaction_id: 'txn-b', checkout_url: 'https://sandbox-checkout.saspay.me/checkout/b',
+    created_at: now - 5 * 24 * 60 * 60 * 1000, expires_at_ms: now + 25 * 24 * 60 * 60 * 1000,
+    paid_at_ms: now - 5 * 24 * 60 * 60 * 1000,
+  });
+  const currentExpiry = now + 25 * 24 * 60 * 60 * 1000;
+  env.DB.entitlements.set(workspace.id, {
+    workspace_id: workspace.id, plan: 'pro', starts_at_ms: now - 5 * 24 * 60 * 60 * 1000,
+    expires_at_ms: currentExpiry, status: 'ACTIVE', last_payment_id: invoiceB,
+    created_at: now - 5 * 24 * 60 * 60 * 1000, updated_at: now,
+  });
+
+  const request = new Request(origin + '/api/billing/confirm', {
+    method: 'POST',
+    headers: { origin, 'content-type': 'application/json' },
+    body: JSON.stringify({ checkoutId: invoiceA }),
+  });
+  const result = await handleSasPayApi({
+    request, env, origin, pathname: '/api/billing/confirm', workspace, jsonResponse, readWorkspaceJson,
+  });
+  assert.equal(result.status, 200);
+  assert.equal((await result.json()).billing.plan, 'pro');
+  assert.equal(env.DB.entitlements.get(workspace.id).last_payment_id, invoiceB);
+  assert.equal(env.DB.entitlements.get(workspace.id).expires_at_ms, currentExpiry);
+  assert.equal(env.DB.consumedPayments.has(invoiceA), false);
 });
 
 test('does not grant access when verified amount differs from the invoice', async () => {

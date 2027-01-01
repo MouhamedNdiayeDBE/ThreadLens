@@ -1,7 +1,7 @@
 {
   "name": "threadlens",
   "private": true,
-  "version": "0.2.10",
+  "version": "0.2.11",
   "description": "ThreadLens : bibliothèque personnelle pour enregistrer, annoter et retrouver des ressources web.",
   "type": "module",
   "scripts": {
@@ -20,8 +20,9 @@
     "test:url": "vitest run src/services/url.test.ts",
     "refresh:lockfile": "npm install --package-lock-only",
     "verify:lockfile": "node scripts/verify-lockfile.mjs",
+    "verify:deployment-config": "node scripts/check-deploy-target.mjs",
     "test:worker": "node --test worker/*.test.js",
-    "deploy:cloudflare": "npx --yes wrangler@4 deploy --config wrangler.toml"
+    "deploy:staging:cloudflare": "npx --yes wrangler@4 deploy --env staging --config wrangler.toml"
   },
   "dependencies": {
     "@capacitor/android": "^9.2.0",

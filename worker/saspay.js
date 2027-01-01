@@ -263,17 +263,31 @@ async function createCheckout(env, workspace, origin, body, jsonResponse) {
   }
 }
 
-async function grantEntitlement(env, invoice) {
+async function grantEntitlement(env, invoice, transactionId, now = Date.now()) {
+  // Compute the next period from the current entitlement. A workspace can
+  // have only one open invoice; the payment transition below serializes
+  // duplicate confirmations for the same invoice.
   const existing = await readEntitlement(env, invoice.workspace_id);
-  if (existing?.last_payment_id === invoice.id) return existing;
-
-  const now = Date.now();
   const previousExpiry = Number(existing?.expires_at_ms || 0);
-  const startsAt = existing?.plan === invoice.plan && previousExpiry > now ? previousExpiry : now;
+  const startsAt = existing?.plan === invoice.plan && existing?.status === 'ACTIVE' && previousExpiry > now
+    ? previousExpiry
+    : now;
   const expiresAt = startsAt + BILLING_PERIOD_MS;
-  await env.DB.prepare(
-    'INSERT INTO workspace_entitlements (workspace_id, plan, starts_at_ms, expires_at_ms, status, last_payment_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(workspace_id) DO UPDATE SET plan = excluded.plan, starts_at_ms = excluded.starts_at_ms, expires_at_ms = excluded.expires_at_ms, status = excluded.status, last_payment_id = excluded.last_payment_id, updated_at = excluded.updated_at',
-  ).bind(invoice.workspace_id, invoice.plan, startsAt, expiresAt, 'ACTIVE', invoice.id, now, now).run();
+
+  // D1 batch is transactional. The grant is reached only when this invoice
+  // makes the unique PENDING -> PAID transition. A second confirmation,
+  // including a replay after a newer invoice, cannot consume it again.
+  await env.DB.batch([
+    env.DB.prepare(
+      "UPDATE workspace_payments SET status = 'PAID', provider_transaction_id = ?, paid_at_ms = ? WHERE id = ? AND workspace_id = ? AND status = 'PENDING'",
+    ).bind(transactionId, now, invoice.id, invoice.workspace_id),
+    env.DB.prepare(
+      'INSERT OR IGNORE INTO workspace_consumed_payments (invoice_id, workspace_id, consumed_at_ms) SELECT ?, ?, ? WHERE changes() = 1',
+    ).bind(invoice.id, invoice.workspace_id, now),
+    env.DB.prepare(
+      'INSERT INTO workspace_entitlements (workspace_id, plan, starts_at_ms, expires_at_ms, status, last_payment_id, created_at, updated_at) SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE changes() = 1 ON CONFLICT(workspace_id) DO UPDATE SET plan = excluded.plan, starts_at_ms = excluded.starts_at_ms, expires_at_ms = excluded.expires_at_ms, status = excluded.status, last_payment_id = excluded.last_payment_id, updated_at = excluded.updated_at',
+    ).bind(invoice.workspace_id, invoice.plan, startsAt, expiresAt, 'ACTIVE', invoice.id, existing?.created_at ?? now, now),
+  ]);
   return readEntitlement(env, invoice.workspace_id);
 }
 
@@ -291,7 +305,7 @@ async function confirmCheckout(env, workspace, origin, body, jsonResponse) {
   ).bind(invoiceId, workspace.id).first();
   if (!invoice) return jsonResponse({ error: 'Paiement introuvable pour cette bibliothèque.' }, 404, origin);
   if (invoice.status === 'PAID') {
-    await grantEntitlement(env, invoice);
+    // PAID is terminal. Never grant access again from a confirmation URL.
     return jsonResponse({ payment: { id: invoiceId, status: 'PAID' }, billing: await loadBilling(env, workspace.id) }, 200, origin);
   }
   if (invoice.status !== 'PENDING' || !invoice.provider_checkout_session_id) {
@@ -337,11 +351,7 @@ async function confirmCheckout(env, workspace, origin, body, jsonResponse) {
     }
 
     const now = Date.now();
-    await env.DB.prepare(
-      "UPDATE workspace_payments SET status = 'PAID', provider_transaction_id = ?, paid_at_ms = ? WHERE id = ? AND workspace_id = ? AND status = 'PENDING'",
-    ).bind(session.transaction_id, now, invoiceId, workspace.id).run();
-    invoice = { ...invoice, status: 'PAID', provider_transaction_id: session.transaction_id, paid_at_ms: now };
-    await grantEntitlement(env, invoice);
+    await grantEntitlement(env, invoice, session.transaction_id, now);
     return jsonResponse({
       payment: { id: invoiceId, status: 'PAID' },
       billing: await loadBilling(env, workspace.id),
