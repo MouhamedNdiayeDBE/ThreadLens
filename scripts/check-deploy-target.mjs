@@ -26,7 +26,7 @@ if (failures.length) {
 const stagingWorkflow = readFileSync(new URL('../.github/workflows/deploy-threadlens.yml', import.meta.url), 'utf8')
 const stagingMigrationIndex = stagingWorkflow.indexOf('d1 migrations apply threadlens-staging --remote --env staging')
 const stagingDeployIndex = stagingWorkflow.indexOf('deploy --env staging --config wrangler.toml')
-const stagingReadyIndex = stagingWorkflow.indexOf("grep -q '\\"schema\\":6' /tmp/ready.json")
+const stagingReadyIndex = stagingWorkflow.indexOf("grep -q '\"schema\":6' /tmp/ready.json")
 const lockVerifyIndex = stagingWorkflow.indexOf('npm run verify:lockfile')
 const lockInstallIndex = stagingWorkflow.indexOf('npm ci --no-audit --no-fund')
 if (stagingMigrationIndex < 0 || stagingDeployIndex < 0 || stagingMigrationIndex > stagingDeployIndex) {
